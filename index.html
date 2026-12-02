@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Astral Echoes | RPG Táctico & Colección</title>
+  <!-- Hojas de estilo separadas por responsabilidad -->
+  <link rel="stylesheet" href="css/main.css" />
+  <link rel="stylesheet" href="css/combat.css" />
+  <link rel="stylesheet" href="css/ui-screens.css" />
+  <link rel="stylesheet" href="css/modals.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Barra superior de recursos del jugador -->
+    <header class="top-bar">
+      <div class="player-brand">
+        <span class="brand-badge">★</span>
+        <div>
+          <h1 class="game-title">ASTRAL ECHOES</h1>
+          <span class="player-rank" id="player-rank">Rango Astral 1</span>
+        </div>
+      </div>
+
+      <div class="resources-bar">
+        <div class="resource-pill" title="Energía Astral">
+          <span class="res-icon">⚡</span>
+          <span id="res-stamina">100/100</span>
+        </div>
+        <div class="resource-pill" title="Oro">
+          <span class="res-icon">🪙</span>
+          <span id="res-gold">5,000</span>
+        </div>
+        <div class="resource-pill accent" title="Cristales Estelares (Invocación)">
+          <span class="res-icon">💎</span>
+          <span id="res-gems">3,000</span>
+        </div>
+        <div class="resource-pill rose" title="Esencia de Vínculo (Intimidad)">
+          <span class="res-icon">💗</span>
+          <span id="res-affection">25</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Contenedor principal de pantallas dinámicas -->
+    <main id="screen-container" class="screen-container">
+      <!-- PANTALLA 1: INICIO / LOBBY -->
+      <section id="screen-home" class="screen active">
+        <div class="lobby-hero">
+          <div class="lobby-card-showcase" id="lobby-secretary">
+            <!-- Renderizado dinámicamente por ui.js -->
+          </div>
+          <div class="lobby-actions">
+            <div class="lore-banner">
+              <h2>Crónicas del Plano Astral</h2>
+              <p>Dirige a tus guardianas en el tablero táctico de 9 casillas, esquiva los sellos enemigos y fortalece vuestro vínculo para desbloquear su verdadero potencial.</p>
+            </div>
+            <div class="quick-grid">
+              <button class="action-card primary" data-nav="combat">
+                <span class="action-icon">⚔️</span>
+                <strong>Expedición Táctica</strong>
+                <small>Combate 3x3 por turnos</small>
+              </button>
+              <button class="action-card accent" data-nav="gacha">
+                <span class="action-icon">✨</span>
+                <strong>Portal de Invocación</strong>
+                <small>Recluta nuevas unidades</small>
+              </button>
+              <button class="action-card" data-nav="roster">
+                <span class="action-icon">🛡️</span>
+                <strong>Cuartel y Formación</strong>
+                <small>Nivel, rango y equipo</small>
+              </button>
+              <button class="action-card rose" data-nav="intimacy">
+                <span class="action-icon">💞</span>
+                <strong>Santuario de Vínculos</strong>
+                <small>Intimidad y recuerdos</small>
+              </button>
+            </div>
+            <div class="save-controls">
+              <button id="btn-export-save" class="btn-ghost">Exportar Partida (JSON)</button>
+              <label class="btn-ghost" for="input-import-save">Importar Partida</label>
+              <input type="file" id="input-import-save" accept=".json" hidden />
+              <button id="btn-reset-save" class="btn-ghost danger">Reiniciar Datos</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANTALLA 2: COMBATE TÁCTICO 3x3 -->
+      <section id="screen-combat" class="screen">
+        <div class="combat-header">
+          <div>
+            <h2 id="combat-stage-title">Sector 1-1: Umbral de Ceniza</h2>
+            <span id="combat-turn-indicator" class="badge-turn">Turno 1 — Fase del Jugador</span>
+          </div>
+          <div class="combat-controls">
+            <button id="btn-end-turn" class="btn-primary">Finalizar Turno ⏭️</button>
+            <button id="btn-flee-combat" class="btn-ghost">Retirarse</button>
+          </div>
+        </div>
+
+        <div class="battlefield">
+          <!-- Tablero aliado 3x3 (posicionamiento táctico para esquivar AoE) -->
+          <div class="grid-wrapper">
+            <h3>Formación Aliada (3x3)</h3>
+            <p class="grid-hint">Haz clic en una unidad y luego en una casilla libre para moverla y esquivar zonas rojas.</p>
+            <div id="ally-grid" class="tactical-grid ally"></div>
+          </div>
+
+          <!-- Registro rápido de batalla -->
+          <div class="combat-center-panel">
+            <div id="combat-log" class="combat-log"></div>
+          </div>
+
+          <!-- Tablero enemigo 3x3 -->
+          <div class="grid-wrapper">
+            <h3>Fuerzas Enemigas (3x3)</h3>
+            <p class="grid-hint">Las casillas iluminadas en rojo recibirán impacto al terminar el turno.</p>
+            <div id="enemy-grid" class="tactical-grid enemy"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANTALLA 3: PORTAL GACHA -->
+      <section id="screen-gacha" class="screen">
+        <div class="banner-showcase">
+          <div class="banner-info">
+            <span class="tag-rate">Probabilidad SSR: 5% | Pity garantizado: <strong id="pity-counter">0/50</strong></span>
+            <h2>Banner Estelar: Ecos del Crepúsculo</h2>
+            <p>Invoca guardianas de distintos elementos. Los duplicados otorgan Fragmentos de Ascensión y Esencia de Vínculo.</p>
+            <div class="gacha-buttons">
+              <button id="btn-pull-1" class="btn-primary">Invocar x1 (💎 300)</button>
+              <button id="btn-pull-10" class="btn-accent">Invocar x10 (💎 2,700)</button>
+            </div>
+          </div>
+        </div>
+        <div id="gacha-results" class="gacha-results-grid"></div>
+      </section>
+
+      <!-- PANTALLA 4: CUARTEL / PERSONAJES -->
+      <section id="screen-roster" class="screen">
+        <div class="section-header">
+          <h2>Cuartel de Unidades</h2>
+          <p>Selecciona un personaje para subir su nivel, ascender su rango o asignarlo como representante.</p>
+        </div>
+        <div id="roster-grid" class="cards-grid"></div>
+      </section>
+
+      <!-- PANTALLA 5: SANTUARIO DE INTIMIDAD -->
+      <section id="screen-intimacy" class="screen">
+        <div class="section-header">
+          <h2>Santuario de Vínculos e Intimidad</h2>
+          <p>Entrega Esencia de Vínculo para aumentar la afinidad y desbloquear capítulos personales y escenas especiales.</p>
+        </div>
+        <div id="intimacy-grid" class="cards-grid"></div>
+      </section>
+    </main>
+
+    <!-- Barra de navegación inferior -->
+    <nav class="bottom-nav">
+      <button class="nav-btn active" data-nav="home">🏠 Inicio</button>
+      <button class="nav-btn" data-nav="combat">⚔️ Combate</button>
+      <button class="nav-btn" data-nav="gacha">✨ Invocar</button>
+      <button class="nav-btn" data-nav="roster">🛡️ Cuartel</button>
+      <button class="nav-btn" data-nav="intimacy">💗 Vínculos</button>
+    </nav>
+  </div>
+
+  <!-- Modal genérico reutilizable -->
+  <div id="modal-overlay" class="modal-overlay hidden">
+    <div class="modal-box" id="modal-content">
+      <!-- Inyectado por ui.js -->
+    </div>
+  </div>
+
+  <!-- Punto de entrada modular -->
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

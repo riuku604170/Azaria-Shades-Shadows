@@ -1,0 +1,194 @@
+/* ==========================================================================
+UI-SCREENS.CSS — Lobby, Gacha, Cuartel de unidades e Intimidad
+========================================================================== */
+
+/* Lobby */
+.lobby-hero {
+display: grid;
+grid-template-columns: 320px 1fr;
+gap: 1.5rem;
+align-items: stretch;
+}
+
+@media (max-width: 820px) {
+.lobby-hero { grid-template-columns: 1fr; }
+}
+
+.lobby-card-showcase {
+background: linear-gradient(160deg, var(--bg-card), #121521);
+border: 1px solid var(--border-glow);
+border-radius: var(--radius-lg);
+padding: 1.5rem;
+display: flex;
+flex-direction: column;
+align-items: center;
+justify-content: center;
+text-align: center;
+gap: 0.75rem;
+}
+
+.secretary-art {
+font-size: 4.5rem;
+filter: drop-shadow(0 0 18px rgba(168, 85, 247, 0.4));
+}
+
+.secretary-quote {
+font-style: italic;
+font-size: 0.9rem;
+color: var(--text-muted);
+background: rgba(0, 0, 0, 0.25);
+padding: 0.75rem;
+border-radius: var(--radius-sm);
+}
+
+.lobby-actions {
+display: flex;
+flex-direction: column;
+justify-content: space-between;
+gap: 1.25rem;
+}
+
+.lore-banner {
+background: var(--bg-surface);
+padding: 1.35rem;
+border-radius: var(--radius-md);
+border: 1px solid var(--border-subtle);
+}
+
+.lore-banner p {
+margin-top: 0.45rem;
+color: var(--text-muted);
+font-size: 0.92rem;
+line-height: 1.5;
+}
+
+.quick-grid {
+display: grid;
+grid-template-columns: repeat(2, 1fr);
+gap: 1rem;
+}
+
+.action-card {
+background: var(--bg-surface);
+border: 1px solid var(--border-subtle);
+border-radius: var(--radius-md);
+padding: 1.25rem;
+flex-direction: column;
+align-items: flex-start;
+text-align: left;
+color: var(--text-main);
+}
+
+.action-card:hover {
+background: var(--bg-card);
+border-color: var(--accent-primary);
+transform: translateY(-2px);
+}
+
+.action-card.rose:hover { border-color: var(--accent-rose); }
+.action-card.accent:hover { border-color: var(--accent-secondary); }
+
+.action-icon { font-size: 1.6rem; margin-bottom: 0.4rem; }
+.action-card small { color: var(--text-muted); font-weight: 400; }
+
+.save-controls {
+display: flex;
+flex-wrap: wrap;
+gap: 0.6rem;
+}
+
+/* Gacha */
+.banner-showcase {
+background: linear-gradient(120deg, #1e1b4b, #311042);
+border: 1px solid var(--border-glow);
+border-radius: var(--radius-lg);
+padding: 2rem;
+margin-bottom: 1.5rem;
+}
+
+.tag-rate {
+display: inline-block;
+background: rgba(0, 0, 0, 0.35);
+padding: 0.3rem 0.75rem;
+border-radius: 999px;
+font-size: 0.82rem;
+margin-bottom: 0.75rem;
+}
+
+.gacha-buttons {
+display: flex;
+flex-wrap: wrap;
+gap: 0.85rem;
+margin-top: 1.25rem;
+}
+
+.gacha-results-grid, .cards-grid {
+display: grid;
+grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+gap: 1rem;
+}
+
+.section-header {
+margin-bottom: 1.25rem;
+}
+
+.section-header p {
+color: var(--text-muted);
+font-size: 0.92rem;
+margin-top: 0.25rem;
+}
+
+/* Tarjetas de personajes */
+.char-card {
+background: var(--bg-surface);
+border: 1px solid var(--border-subtle);
+border-radius: var(--radius-md);
+padding: 1.15rem;
+display: flex;
+flex-direction: column;
+gap: 0.6rem;
+transition: transform 0.18s ease;
+}
+
+.char-card:hover {
+transform: translateY(-3px);
+border-color: var(--border-glow);
+}
+
+.char-card-top {
+display: flex;
+justify-content: space-between;
+align-items: center;
+}
+
+.rarity-badge {
+font-size: 0.75rem;
+font-weight: 800;
+padding: 0.2rem 0.55rem;
+border-radius: 6px;
+}
+
+.rarity-SSR { background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #f59e0b; }
+.rarity-SR  { background: rgba(168, 85, 247, 0.2); color: #d8b4fe; border: 1px solid #a855f7; }
+.rarity-R   { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; border: 1px solid #38bdf8; }
+
+.char-portrait {
+font-size: 3rem;
+text-align: center;
+padding: 0.6rem 0;
+background: var(--bg-card);
+border-radius: var(--radius-sm);
+}
+
+.intimacy-meter {
+width: 100%;
+height: 8px;
+background: var(--bg-card);
+border-radius: 99px;
+overflow: hidden;
+}
+
+.intimacy-fill {
+height: 100%;
+background: linear-gradient(90deg, var(--accent-rose), #f43f5e);
+}

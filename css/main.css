@@ -1,0 +1,195 @@
+/* ==========================================================================
+MAIN.CSS — Variables de tema, estructura general y navegación
+========================================================================== */
+
+:root {
+--bg-deep: #0b0d14;
+--bg-surface: #141824;
+--bg-card: #1c2233;
+--bg-card-hover: #252d44;
+--border-subtle: rgba(255, 255, 255, 0.08);
+--border-glow: rgba(139, 92, 246, 0.45);
+
+--text-main: #f1f5f9;
+--text-muted: #94a3b8;
+
+--accent-primary: #6366f1;
+--accent-secondary: #a855f7;
+--accent-rose: #ec4899;
+--accent-gold: #f59e0b;
+--accent-danger: #ef4444;
+--accent-success: #10b981;
+
+--radius-sm: 8px;
+--radius-md: 14px;
+--radius-lg: 20px;
+}
+
+* {
+box-sizing: border-box;
+margin: 0;
+padding: 0;
+}
+
+body {
+font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+background-color: var(--bg-deep);
+color: var(--text-main);
+min-height: 100vh;
+overflow-x: hidden;
+}
+
+.app-shell {
+display: flex;
+flex-direction: column;
+min-height: 100vh;
+max-width: 1280px;
+margin: 0 auto;
+padding-bottom: 76px;
+}
+
+/* Barra superior */
+.top-bar {
+display: flex;
+flex-wrap: wrap;
+justify-content: space-between;
+align-items: center;
+gap: 1rem;
+padding: 1rem 1.5rem;
+background: var(--bg-surface);
+border-bottom: 1px solid var(--border-subtle);
+position: sticky;
+top: 0;
+z-index: 20;
+}
+
+.player-brand {
+display: flex;
+align-items: center;
+gap: 0.75rem;
+}
+
+.brand-badge {
+width: 38px;
+height: 38px;
+display: grid;
+place-items: center;
+border-radius: 50%;
+background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+font-weight: bold;
+box-shadow: 0 0 15px var(--border-glow);
+}
+
+.game-title {
+font-size: 1.1rem;
+letter-spacing: 0.08em;
+}
+
+.player-rank {
+font-size: 0.8rem;
+color: var(--text-muted);
+}
+
+.resources-bar {
+display: flex;
+flex-wrap: wrap;
+gap: 0.6rem;
+}
+
+.resource-pill {
+display: flex;
+align-items: center;
+gap: 0.4rem;
+background: var(--bg-card);
+border: 1px solid var(--border-subtle);
+padding: 0.4rem 0.85rem;
+border-radius: 999px;
+font-size: 0.9rem;
+font-weight: 600;
+}
+
+.resource-pill.accent { border-color: rgba(168, 85, 247, 0.4); }
+.resource-pill.rose { border-color: rgba(236, 72, 153, 0.4); }
+
+/* Contenedor de pantallas */
+.screen-container {
+flex: 1;
+padding: 1.5rem;
+}
+
+.screen {
+display: none;
+animation: fadeIn 0.25s ease;
+}
+
+.screen.active {
+display: block;
+}
+
+@keyframes fadeIn {
+from { opacity: 0; transform: translateY(6px); }
+to { opacity: 1; transform: translateY(0); }
+}
+
+/* Botones globales */
+button, .btn-ghost {
+cursor: pointer;
+border: none;
+border-radius: var(--radius-sm);
+padding: 0.65rem 1.1rem;
+font-weight: 600;
+font-size: 0.9rem;
+transition: all 0.18s ease;
+display: inline-flex;
+align-items: center;
+justify-content: center;
+gap: 0.4rem;
+}
+
+.btn-primary {
+background: linear-gradient(135deg, var(--accent-primary), #4f46e5);
+color: white;
+}
+.btn-primary:hover { filter: brightness(1.12); transform: translateY(-1px); }
+
+.btn-accent {
+background: linear-gradient(135deg, var(--accent-secondary), var(--accent-rose));
+color: white;
+}
+.btn-accent:hover { filter: brightness(1.12); transform: translateY(-1px); }
+
+.btn-ghost {
+background: var(--bg-card);
+color: var(--text-main);
+border: 1px solid var(--border-subtle);
+}
+.btn-ghost:hover { background: var(--bg-card-hover); }
+.btn-ghost.danger:hover { border-color: var(--accent-danger); color: var(--accent-danger); }
+
+/* Navegación inferior */
+.bottom-nav {
+position: fixed;
+bottom: 0;
+left: 0;
+right: 0;
+background: var(--bg-surface);
+border-top: 1px solid var(--border-subtle);
+display: flex;
+justify-content: center;
+gap: 0.5rem;
+padding: 0.65rem 1rem;
+z-index: 30;
+}
+
+.nav-btn {
+background: transparent;
+color: var(--text-muted);
+padding: 0.55rem 1rem;
+border-radius: var(--radius-md);
+}
+
+.nav-btn.active {
+background: var(--bg-card);
+color: var(--text-main);
+box-shadow: inset 0 0 0 1px var(--border-glow);
+}
