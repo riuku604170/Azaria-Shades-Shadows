@@ -1,11 +1,11 @@
 /**
  * MAIN.JS
  * Inicializa la aplicación, conecta la navegación entre pantallas y enlaza
- * los eventos de combate, invocación gacha y guardado de partida.
+ * los eventos de combate (Fase, Auto), invocación gacha y guardado de partida.
  */
 
 import { resetState, exportSaveToFile, importSaveFromFile } from './state.js';
-import { startBattle, executeEndTurn } from './combat.js';
+import { startBattle, executeEndTurn, runAutoTurn } from './combat.js';
 import { performGachaPull } from './gacha.js';
 import {
   updateTopBar,
@@ -34,13 +34,17 @@ function navigateTo(screenName) {
   if (screenName === 'roster') renderRoster();
   if (screenName === 'intimacy') renderIntimacyScreen();
   if (screenName === 'combat') {
-    startBattle(renderCombatField, (victory) => {
+    startBattle(renderCombatField, (victory, overkillBonus) => {
       updateTopBar();
+      const rewardHtml = overkillBonus
+        ? '<p>Has despejado el sector y completado <strong>🔥 OVERKILL</strong>.<br><strong>Recompensas Mejoradas:</strong> +750 🪙 Oro, +250 💎 Cristales, +10 💗 Esencia.</p>'
+        : '<p>Has despejado el sector.<br><strong>Recompensas:</strong> +450 🪙 Oro, +150 💎 Cristales, +5 💗 Esencia.</p>';
+
       showModal(
         victory ? '¡Victoria en el Plano Astral!' : 'Retirada Táctica',
         victory
-          ? '<p>Has despejado el sector.<br><strong>Recompensas:</strong> +450 🪙 Oro, +150 💎 Cristales, +5 💗 Esencia.</p>'
-          : '<p>Tus unidades han caído. Mejora su nivel en el Cuartel o esquiva mejor las zonas rojas.</p>'
+          ? rewardHtml
+          : '<p>Tus unidades han caído. Usa Charge, sincroniza ataques para activar Fusion y esquiva las zonas rojas.</p>'
       );
       navigateTo('home');
     });
@@ -61,6 +65,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Controles de combate
   document.getElementById('btn-end-turn').addEventListener('click', executeEndTurn);
+  document.getElementById('btn-auto-combat').addEventListener('click', runAutoTurn);
   document.getElementById('btn-flee-combat').addEventListener('click', () => navigateTo('home'));
 
   // Controles de Gacha
