@@ -1,6 +1,6 @@
 /**
  * PROGRESSION.JS
- * Cálculos de estadísticas, subida de nivel con Oro, ascensión de estrellas
+ * Cálculos de estadísticas completas (HP, ATK, DEF, HEAL), subida de nivel con Oro
  * e incremento de Intimidad con desbloqueo de escenas.
  */
 
@@ -8,19 +8,22 @@ import { getCharacterTemplate } from './data-characters.js';
 import { getState, saveState } from './state.js';
 
 /**
- * Calcula HP y ATK reales según nivel, estrellas e intimidad.
+ * Calcula HP, ATK, DEF y HEAL reales según nivel, estrellas e intimidad.
  */
 export function calculateUnitStats(unitInstance) {
   const tpl = getCharacterTemplate(unitInstance.charId);
-  if (!tpl) return { hp: 100, atk: 20 };
+  if (!tpl) return { hp: 100, atk: 20, def: 15, heal: 15 };
 
   const levelMult = 1 + (unitInstance.level - 1) * 0.12;
   const starMult = 1 + (unitInstance.stars - 1) * 0.2;
   const intimacyBonus = 1 + (unitInstance.intimacyLevel - 1) * 0.05;
+  const totalMult = levelMult * starMult * intimacyBonus;
 
   return {
-    hp: Math.round(tpl.baseHp * levelMult * starMult * intimacyBonus),
-    atk: Math.round(tpl.baseAtk * levelMult * starMult * intimacyBonus)
+    hp: Math.round(tpl.baseHp * totalMult),
+    atk: Math.round(tpl.baseAtk * totalMult),
+    def: Math.round((tpl.baseDef || 50) * totalMult),
+    heal: Math.round((tpl.baseHeal || 50) * totalMult)
   };
 }
 
