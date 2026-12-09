@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Astral Echoes | RPG Táctico & Colección</title>
+  <title>Azaria Shades &amp; Shadows | RPG Táctico 3x3</title>
   <!-- Hojas de estilo separadas por responsabilidad -->
   <link rel="stylesheet" href="css/main.css" />
   <link rel="stylesheet" href="css/combat.css" />
@@ -17,7 +17,7 @@
       <div class="player-brand">
         <span class="brand-badge">★</span>
         <div>
-          <h1 class="game-title">ASTRAL ECHOES</h1>
+          <h1 class="game-title">AZARIA SHADES &amp; SHADOWS</h1>
           <span class="player-rank" id="player-rank">Rango Astral 1</span>
         </div>
       </div>
@@ -53,13 +53,13 @@
           <div class="lobby-actions">
             <div class="lore-banner">
               <h2>Crónicas del Plano Astral</h2>
-              <p>Dirige a tus guardianas en el tablero táctico de 9 casillas, esquiva los sellos enemigos y fortalece vuestro vínculo para desbloquear su verdadero potencial.</p>
+              <p>Dirige a tus guardianas en el tablero táctico 3x3, sincroniza sus tiempos de impacto para activar <strong>FUSION</strong>, aprovecha los bonos de terreno y remata jefes con <strong>OVERKILL</strong>.</p>
             </div>
             <div class="quick-grid">
               <button class="action-card primary" data-nav="combat">
                 <span class="action-icon">⚔️</span>
                 <strong>Expedición Táctica</strong>
-                <small>Combate 3x3 por turnos</small>
+                <small>Combate 3x3 · Fusion &amp; Overkill</small>
               </button>
               <button class="action-card accent" data-nav="gacha">
                 <span class="action-icon">✨</span>
@@ -69,7 +69,7 @@
               <button class="action-card" data-nav="roster">
                 <span class="action-icon">🛡️</span>
                 <strong>Cuartel y Formación</strong>
-                <small>Nivel, rango y equipo</small>
+                <small>Nivel, terreno y equipo</small>
               </button>
               <button class="action-card rose" data-nav="intimacy">
                 <span class="action-icon">💞</span>
@@ -87,7 +87,7 @@
         </div>
       </section>
 
-      <!-- PANTALLA 2: COMBATE TÁCTICO 3x3 -->
+      <!-- PANTALLA 2: COMBATE TÁCTICO 3x3 (ASTRAL STAIRWAYS SPEC) -->
       <section id="screen-combat" class="screen">
         <div class="combat-header">
           <div>
@@ -95,16 +95,30 @@
             <span id="combat-turn-indicator" class="badge-turn">Turno 1 — Fase del Jugador</span>
           </div>
           <div class="combat-controls">
-            <button id="btn-end-turn" class="btn-primary">Finalizar Turno ⏭️</button>
+            <button id="btn-auto-combat" class="btn-ghost" title="Ejecuta automáticamente las acciones óptimas de Fusion y SP">🤖 AUTO</button>
+            <button id="btn-end-turn" class="btn-primary">Finalizar Fase ⏭️</button>
             <button id="btn-flee-combat" class="btn-ghost">Retirarse</button>
           </div>
         </div>
 
+        <!-- Panel de estado táctico: Habilidad de Líder, Orbes Fusion y Guía de Gestos -->
+        <div id="combat-tactical-hud" class="combat-tactical-hud"></div>
+
+        <!-- Barra de acciones rápidas / tarjetas individuales por personaje -->
+        <div id="combat-skills-bar" class="combat-skills-bar"></div>
+
         <div class="battlefield">
-          <!-- Tablero aliado 3x3 (posicionamiento táctico para esquivar AoE) -->
+          <!-- Tablero aliado 3x3: REAR | MIDDLE | VANGUARD -->
           <div class="grid-wrapper">
-            <h3>Formación Aliada (3x3)</h3>
-            <p class="grid-hint">Haz clic en una unidad y luego en una casilla libre para moverla y esquivar zonas rojas.</p>
+            <h3>Formación Aliada (REAR · MIDDLE · VANGUARD)</h3>
+            <p class="grid-hint">
+              <strong>Clic:</strong> Ataque Normal · <strong>Arrastrar ↑:</strong> Especial (SP) · <strong>Arrastrar ↓:</strong> Charge (+SP) · <strong>Mantener/Clic vacío:</strong> Mover
+            </p>
+            <div class="column-bonuses-legend">
+              <span>REAR: DEF +5%</span>
+              <span>MIDDLE: HEAL +5%</span>
+              <span>VANGUARD: ATK +5%</span>
+            </div>
             <div id="ally-grid" class="tactical-grid ally"></div>
           </div>
 
@@ -116,7 +130,12 @@
           <!-- Tablero enemigo 3x3 -->
           <div class="grid-wrapper">
             <h3>Fuerzas Enemigas (3x3)</h3>
-            <p class="grid-hint">Las casillas iluminadas en rojo recibirán impacto al terminar el turno.</p>
+            <p class="grid-hint">Al reducir a 0 HP a un jefe con Overkill, sigue atacándolo para llenar su barra roja.</p>
+            <div class="column-bonuses-legend">
+              <span>VANGUARD</span>
+              <span>MIDDLE</span>
+              <span>REAR</span>
+            </div>
             <div id="enemy-grid" class="tactical-grid enemy"></div>
           </div>
         </div>
@@ -141,9 +160,10 @@
       <!-- PANTALLA 4: CUARTEL / PERSONAJES -->
       <section id="screen-roster" class="screen">
         <div class="section-header">
-          <h2>Cuartel de Unidades</h2>
-          <p>Selecciona un personaje para subir su nivel, ascender su rango o asignarlo como representante.</p>
+          <h2>Cuartel y Formación Táctica (3x3)</h2>
+          <p>Configura tu escuadrón activo (máx. 5 unidades), aprovecha las columnas REAR/MIDDLE/VANGUARD y las Terrain Skills.</p>
         </div>
+        <div id="formation-editor-panel" class="formation-panel"></div>
         <div id="roster-grid" class="cards-grid"></div>
       </section>
 
