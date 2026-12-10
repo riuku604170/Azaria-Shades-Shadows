@@ -1,195 +1,323 @@
 /* ==========================================================================
-MAIN.CSS — Variables de tema, estructura general y navegación
+MAIN.CSS — Paleta medieval envejecida (roble, pergamino, latón y lacre)
 ========================================================================== */
 
 :root {
---bg-deep: #0b0d14;
---bg-surface: #141824;
---bg-card: #1c2233;
---bg-card-hover: #252d44;
---border-subtle: rgba(255, 255, 255, 0.08);
---border-glow: rgba(139, 92, 246, 0.45);
+  --bg-deep: #14100c;
+  --bg-surface: #1f1913;
+  --bg-card: #2a2118;
+  --bg-card-hover: #362b1f;
+  --bg-inset: #17120d;
 
---text-main: #f1f5f9;
---text-muted: #94a3b8;
+  --border-subtle: rgba(212, 175, 110, 0.18);
+  --border-ornate: rgba(212, 175, 110, 0.42);
+  --border-glow: rgba(212, 162, 76, 0.48);
 
---accent-primary: #6366f1;
---accent-secondary: #a855f7;
---accent-rose: #ec4899;
---accent-gold: #f59e0b;
---accent-danger: #ef4444;
---accent-success: #10b981;
+  --text-main: #efe3cc;
+  --text-heading: #f5e6c8;
+  --text-muted: #b6a284;
 
---radius-sm: 8px;
---radius-md: 14px;
---radius-lg: 20px;
+  --accent-primary: #9e4736;     /* Carmesí forjado / hierro cálido */
+  --accent-secondary: #8c5a32;   /* Bronce envejecido */
+  --accent-royal: #4f7796;       /* Azul heráldico / tinta astral */
+  --accent-rose: #a84b60;        /* Lacre rosado (Vínculos) */
+  --accent-gold: #d4a24c;        /* Oro antiguo */
+  --accent-danger: #c94a3f;      /* Bermellón */
+  --accent-success: #5a9666;     /* Verde musgo */
+
+  --font-display: 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  --font-body: 'Segoe UI', system-ui, -apple-system, sans-serif;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
 }
 
 * {
-box-sizing: border-box;
-margin: 0;
-padding: 0;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
 }
 
 body {
-font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-background-color: var(--bg-deep);
-color: var(--text-main);
-min-height: 100vh;
-overflow-x: hidden;
+  font-family: var(--font-body);
+  background-color: var(--bg-deep);
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(180, 126, 56, 0.12), transparent 62%),
+    radial-gradient(ellipse at 50% 100%, rgba(110, 42, 32, 0.12), transparent 55%);
+  color: var(--text-main);
+  min-height: 100vh;
+  overflow-x: hidden;
+  line-height: 1.45;
 }
 
+h1, h2, h3, h4 {
+  font-family: var(--font-display);
+  color: var(--text-heading);
+  letter-spacing: 0.025em;
+}
+
+/* Todas las pantallas principales ocupan el ancho completo de la ventana. */
 .app-shell {
-display: flex;
-flex-direction: column;
-min-height: 100vh;
-max-width: 1280px;
-margin: 0 auto;
-padding-bottom: 76px;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  width: 100%;
+  max-width: none;
+  margin: 0 auto;
+  padding-bottom: 84px;
 }
 
-/* Barra superior */
+/* Barra superior estilo estandarte de roble y latón */
 .top-bar {
-display: flex;
-flex-wrap: wrap;
-justify-content: space-between;
-align-items: center;
-gap: 1rem;
-padding: 1rem 1.5rem;
-background: var(--bg-surface);
-border-bottom: 1px solid var(--border-subtle);
-position: sticky;
-top: 0;
-z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.9rem 1.4rem;
+  background: linear-gradient(180deg, #241d16, #1b1510);
+  border-bottom: 2px solid var(--border-ornate);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  position: sticky;
+  top: 0;
+  z-index: 20;
 }
 
 .player-brand {
-display: flex;
-align-items: center;
-gap: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
 }
 
 .brand-badge {
-width: 38px;
-height: 38px;
-display: grid;
-place-items: center;
-border-radius: 50%;
-background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-font-weight: bold;
-box-shadow: 0 0 15px var(--border-glow);
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #e0b464, #8b6024);
+  color: #1b140c;
+  font-size: 1.1rem;
+  font-weight: 800;
+  border: 2px solid #f2d492;
+  box-shadow: 0 2px 10px rgba(212, 162, 76, 0.35);
 }
 
 .game-title {
-font-size: 1.1rem;
-letter-spacing: 0.08em;
+  font-size: 1.15rem;
+  letter-spacing: 0.07em;
+  color: #f4dfba;
 }
 
 .player-rank {
-font-size: 0.8rem;
-color: var(--text-muted);
+  font-size: 0.82rem;
+  color: var(--text-muted);
 }
 
 .resources-bar {
-display: flex;
-flex-wrap: wrap;
-gap: 0.6rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
 }
 
 .resource-pill {
-display: flex;
-align-items: center;
-gap: 0.4rem;
-background: var(--bg-card);
-border: 1px solid var(--border-subtle);
-padding: 0.4rem 0.85rem;
-border-radius: 999px;
-font-size: 0.9rem;
-font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  padding: 0.38rem 0.8rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.9rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
 }
 
-.resource-pill.accent { border-color: rgba(168, 85, 247, 0.4); }
-.resource-pill.rose { border-color: rgba(236, 72, 153, 0.4); }
+.resource-pill.accent { border-color: rgba(212, 162, 76, 0.45); color: #f6dfad; }
+.resource-pill.rose { border-color: rgba(184, 92, 110, 0.48); color: #f2ccd4; }
 
 /* Contenedor de pantallas */
 .screen-container {
-flex: 1;
-padding: 1.5rem;
+  flex: 1;
+  padding: 1.35rem;
 }
 
 .screen {
-display: none;
-animation: fadeIn 0.25s ease;
+  display: none;
+  animation: fadeIn 0.22s ease;
 }
 
 .screen.active {
-display: block;
+  display: block;
 }
 
 @keyframes fadeIn {
-from { opacity: 0; transform: translateY(6px); }
-to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
-/* Botones globales */
+/* Botones globales con acabado forjado / pergamino */
 button, .btn-ghost {
-cursor: pointer;
-border: none;
-border-radius: var(--radius-sm);
-padding: 0.65rem 1.1rem;
-font-weight: 600;
-font-size: 0.9rem;
-transition: all 0.18s ease;
-display: inline-flex;
-align-items: center;
-justify-content: center;
-gap: 0.4rem;
+  cursor: pointer;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 0.62rem 1.05rem;
+  font-weight: 600;
+  font-size: 0.88rem;
+  font-family: var(--font-body);
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
 }
 
 .btn-primary {
-background: linear-gradient(135deg, var(--accent-primary), #4f46e5);
-color: white;
+  background: linear-gradient(180deg, #b0563c, #873a27);
+  border-color: rgba(235, 185, 115, 0.45);
+  color: #fdf4e3;
+  box-shadow: inset 0 1px 0 rgba(255, 225, 180, 0.2), 0 2px 6px rgba(0, 0, 0, 0.35);
 }
-.btn-primary:hover { filter: brightness(1.12); transform: translateY(-1px); }
+.btn-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #c26246, #99432d);
+  transform: translateY(-1px);
+}
 
 .btn-accent {
-background: linear-gradient(135deg, var(--accent-secondary), var(--accent-rose));
-color: white;
+  background: linear-gradient(180deg, #c2913e, #8f6520);
+  border-color: rgba(246, 214, 145, 0.55);
+  color: #1c140a;
+  font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 210, 0.3), 0 2px 6px rgba(0, 0, 0, 0.35);
 }
-.btn-accent:hover { filter: brightness(1.12); transform: translateY(-1px); }
+.btn-accent:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
 
 .btn-ghost {
-background: var(--bg-card);
-color: var(--text-main);
-border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-main);
+  border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 rgba(255, 235, 195, 0.06);
 }
-.btn-ghost:hover { background: var(--bg-card-hover); }
-.btn-ghost.danger:hover { border-color: var(--accent-danger); color: var(--accent-danger); }
+.btn-ghost:hover:not(:disabled) {
+  background: var(--bg-card-hover);
+  border-color: var(--border-ornate);
+}
+.btn-ghost.danger:hover:not(:disabled) {
+  border-color: var(--accent-danger);
+  color: #f4a49d;
+}
 
-/* Navegación inferior */
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Navegación inferior estilo tabla de madera y latón */
 .bottom-nav {
-position: fixed;
-bottom: 0;
-left: 0;
-right: 0;
-background: var(--bg-surface);
-border-top: 1px solid var(--border-subtle);
-display: flex;
-justify-content: center;
-gap: 0.5rem;
-padding: 0.65rem 1rem;
-z-index: 30;
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: linear-gradient(180deg, #211a14, #17120d);
+  border-top: 2px solid var(--border-ornate);
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.6rem 1rem;
+  z-index: 30;
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.45);
 }
 
 .nav-btn {
-background: transparent;
-color: var(--text-muted);
-padding: 0.55rem 1rem;
-border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  padding: 0.52rem 1rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+}
+
+.nav-btn:hover {
+  color: var(--text-main);
+  background: rgba(212, 175, 110, 0.07);
 }
 
 .nav-btn.active {
-background: var(--bg-card);
-color: var(--text-main);
-box-shadow: inset 0 0 0 1px var(--border-glow);
+  background: var(--bg-card);
+  color: #f6dfad;
+  border-color: var(--border-ornate);
+  box-shadow: inset 0 1px 0 rgba(255, 235, 195, 0.12);
+}
+
+/* Color por tipo elemental en cartas, retratos y fichas de formación */
+.char-card[data-element] {
+  border-color: var(--el);
+  box-shadow: inset 0 0 0 1px var(--el-soft), 0 4px 14px rgba(0, 0, 0, 0.32);
+}
+
+.char-card[data-element] .char-portrait {
+  background: radial-gradient(circle at 50% 45%, var(--el-soft), transparent 72%);
+  border-radius: 50%;
+}
+
+.char-card[data-element] .char-card-top {
+  border-bottom-color: var(--el-soft);
+}
+
+.formation-slot[data-element] {
+  border-color: var(--el);
+  background: linear-gradient(180deg, var(--el-soft), var(--bg-card));
+}
+
+#lobby-secretary[data-element] .secretary-art {
+  filter: drop-shadow(0 0 18px var(--el-soft));
+}
+
+/* ==========================================================================
+BARRAS DE DESPLAZAMIENTO A JUEGO — madera y latón en lugar de la de Chrome
+========================================================================== */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #8c5a32 #17120d;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: #17120d;
+  border-left: 1px solid rgba(212, 175, 110, 0.14);
+  border-radius: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #b8873f, #6d451f);
+  border: 2px solid #17120d;
+  border-radius: 8px;
+  box-shadow: inset 0 1px 0 rgba(246, 214, 145, 0.35);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #d4a24c, #8c5a32);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: linear-gradient(180deg, #f0c66e, #a06d2c);
+}
+
+::-webkit-scrollbar-corner {
+  background: #17120d;
+}
+
+.combat-log,
+.combat-skills-bar,
+.guide-body {
+  scrollbar-gutter: stable;
 }

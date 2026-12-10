@@ -1,332 +1,1485 @@
 /* ==========================================================================
-COMBAT.CSS — Tablero táctico 3x3, indicadores AoE, Fusion, SP y Overkill
+COMBAT.CSS — Tablero táctico 3x3 medieval, claro y cómodo de leer
 ========================================================================== */
 
 .combat-header {
-display: flex;
-flex-wrap: wrap;
-justify-content: space-between;
-align-items: center;
-gap: 1rem;
-margin-bottom: 0.85rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.8rem;
 }
 
 .badge-turn {
-display: inline-block;
-margin-top: 0.25rem;
-font-size: 0.82rem;
-color: var(--accent-gold);
-background: rgba(245, 158, 11, 0.12);
-padding: 0.25rem 0.65rem;
-border-radius: 999px;
+  display: inline-block;
+  margin-top: 0.3rem;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #f5d896;
+  background: rgba(212, 162, 76, 0.14);
+  border: 1px solid rgba(212, 162, 76, 0.35);
+  padding: 0.24rem 0.72rem;
+  border-radius: var(--radius-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .combat-controls {
-display: flex;
-gap: 0.6rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
 }
 
-/* HUD táctico superior (Líder, Orbes Fusion, Modo Movimiento) */
+/* HUD táctico superior */
 .combat-tactical-hud {
-display: flex;
-flex-wrap: wrap;
-justify-content: space-between;
-align-items: center;
-gap: 0.75rem;
-background: var(--bg-surface);
-border: 1px solid var(--border-subtle);
-border-radius: var(--radius-sm);
-padding: 0.6rem 0.9rem;
-margin-bottom: 0.85rem;
-font-size: 0.82rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.65rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-ornate);
+  border-radius: var(--radius-md);
+  padding: 0.65rem 0.9rem;
+  margin-bottom: 1rem;
+  font-size: 0.84rem;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
 }
 
 .hud-pill {
-display: inline-flex;
-align-items: center;
-gap: 0.4rem;
-background: var(--bg-card);
-padding: 0.28rem 0.65rem;
-border-radius: 6px;
-border: 1px solid var(--border-subtle);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: var(--bg-inset);
+  padding: 0.32rem 0.72rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-main);
 }
 
 .hud-pill.fusion-active {
-border-color: var(--accent-gold);
-color: #fde68a;
-box-shadow: 0 0 12px rgba(245, 158, 11, 0.3);
+  border-color: var(--accent-gold);
+  color: #fae2a8;
+  background: rgba(212, 162, 76, 0.16);
+  box-shadow: 0 0 10px rgba(212, 162, 76, 0.22);
 }
 
-/* Barra de tarjetas individuales de acción en combate */
-.combat-skills-bar {
-display: flex;
-flex-wrap: wrap;
-gap: 0.65rem;
-margin-bottom: 1.15rem;
+.hud-pill.casting-pill {
+  border-color: var(--accent-royal);
+  color: #cfe3f2;
+  background: rgba(79, 119, 149, 0.18);
 }
 
-.skill-card-btn {
-flex: 1;
-min-width: 215px;
-background: var(--bg-surface);
-border: 1px solid var(--border-subtle);
-border-radius: var(--radius-sm);
-padding: 0.6rem 0.75rem;
-display: flex;
-flex-direction: column;
-gap: 0.35rem;
-color: var(--text-main);
-text-align: left;
+.hud-pill.target-pill {
+  border-color: #c9684b;
+  color: #f9d8ce;
+  background: rgba(158, 71, 54, 0.22);
 }
 
-.skill-card-btn.acted {
-opacity: 0.72;
-border-color: rgba(16, 185, 129, 0.35);
-}
-
-.skill-card-actions {
-display: flex;
-gap: 0.35rem;
-width: 100%;
-margin-top: 0.2rem;
-}
-
-.mini-action-btn {
-flex: 1;
-padding: 0.3rem 0.45rem;
-font-size: 0.74rem;
-border-radius: 6px;
-background: var(--bg-card);
-color: var(--text-main);
-border: 1px solid var(--border-subtle);
-}
-
-.mini-action-btn:hover:not(:disabled) {
-background: var(--bg-card-hover);
-}
-
-.mini-action-btn.special-ready {
-background: linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(168, 85, 247, 0.25));
-border-color: var(--accent-gold);
-color: #fef08a;
-}
-
-.mini-action-btn:disabled {
-opacity: 0.45;
-cursor: not-allowed;
-}
-
-.energy-bar {
-width: 100%;
-height: 5px;
-background: rgba(0, 0, 0, 0.55);
-border-radius: 99px;
-overflow: hidden;
-}
-
-.energy-fill {
-height: 100%;
-background: linear-gradient(90deg, #38bdf8, #a855f7);
-transition: width 0.25s ease;
-}
-
+/* Arena principal: tableros 3x3 enfrentados */
 .battlefield {
-display: grid;
-grid-template-columns: 1fr 270px 1fr;
-gap: 1.25rem;
-align-items: start;
+  display: grid;
+  /* Columnas idénticas: los dos tableros y sus casillas miden lo mismo. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.2rem;
+  align-items: stretch;
+  margin-bottom: 1.1rem;
 }
 
-@media (max-width: 960px) {
-.battlefield {
-grid-template-columns: 1fr;
-}
+@media (max-width: 900px) {
+  .battlefield {
+    grid-template-columns: 1fr;
+  }
 }
 
 .grid-wrapper {
-background: var(--bg-surface);
-border: 1px solid var(--border-subtle);
-border-radius: var(--radius-md);
-padding: 1rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-ornate);
+  border-radius: var(--radius-md);
+  padding: 0.95rem 1rem;
+  box-shadow: inset 0 1px 0 rgba(255, 235, 195, 0.06), 0 4px 14px rgba(0, 0, 0, 0.3);
 }
 
-.grid-hint {
-font-size: 0.78rem;
-color: var(--text-muted);
-margin: 0.25rem 0 0.5rem;
-line-height: 1.4;
+.grid-wrapper.enemy-wrapper {
+  border-color: rgba(185, 86, 75, 0.42);
+}
+
+.grid-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.55rem;
+}
+
+.grid-title-row h3 {
+  font-size: 1.02rem;
+}
+
+.gesture-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.gesture-chips span {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+}
+
+.grid-subnote {
+  font-size: 0.75rem;
+  color: var(--text-muted);
 }
 
 .column-bonuses-legend {
-display: grid;
-grid-template-columns: repeat(3, 1fr);
-gap: 0.55rem;
-margin-bottom: 0.4rem;
-text-align: center;
-font-size: 0.68rem;
-font-weight: 700;
-color: #a5b4fc;
-letter-spacing: 0.03em;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.55rem;
+  margin-bottom: 0.45rem;
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #dec392;
+  letter-spacing: 0.02em;
 }
 
 /* Cuadrícula 3x3 */
 .tactical-grid {
-display: grid;
-grid-template-columns: repeat(3, 1fr);
-gap: 0.55rem;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  /* Las tres filas miden lo mismo aunque una quede vacía: nada se aplasta. */
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
 }
 
 .grid-cell {
-aspect-ratio: 1 / 1;
-background: var(--bg-card);
-border: 1px solid var(--border-subtle);
-border-radius: var(--radius-sm);
-display: flex;
-flex-direction: column;
-align-items: center;
-justify-content: center;
-position: relative;
-cursor: pointer;
-user-select: none;
-touch-action: none;
-transition: transform 0.15s ease, border-color 0.2s ease, background 0.2s ease;
-padding: 0.35rem;
-text-align: center;
+  min-height: 112px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+  transition: transform 0.14s ease, border-color 0.18s ease, background 0.18s ease;
+  padding: 0.42rem 0.4rem;
+  text-align: center;
+}
+
+/* Las casillas se dibujan una vez y se actualizan por partes: el contenido vive
+   en esta capa para que las animaciones de la casilla no se reinicien. */
+.cell-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+/* Capa de efectos (explosión de definitiva y partículas de botín). */
+.cell-fx-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+/* Tinte sutil por columna aliada para lectura inmediata de roles */
+.tactical-grid.ally .grid-cell:nth-child(3n+1) {
+  background: linear-gradient(180deg, rgba(79, 119, 149, 0.1), var(--bg-card));
+}
+.tactical-grid.ally .grid-cell:nth-child(3n+2) {
+  background: linear-gradient(180deg, rgba(90, 150, 102, 0.1), var(--bg-card));
+}
+.tactical-grid.ally .grid-cell:nth-child(3n+3) {
+  background: linear-gradient(180deg, rgba(176, 86, 60, 0.11), var(--bg-card));
 }
 
 .grid-cell:hover {
-border-color: rgba(255, 255, 255, 0.25);
+  border-color: var(--border-ornate);
 }
 
-/* Casilla marcada por ataque AoE enemigo */
-.grid-cell.aoe-warning {
-background: rgba(239, 68, 68, 0.22);
-border: 1px solid var(--accent-danger);
-box-shadow: inset 0 0 12px rgba(239, 68, 68, 0.35);
+/* Color por tipo elemental: cada personaje y enemigo se reconoce de un vistazo */
+[data-element="Fuego"] { --el: #ff7a3d; --el-soft: rgba(255, 122, 61, 0.2); }
+[data-element="Agua"] { --el: #4aa8ff; --el-soft: rgba(74, 168, 255, 0.2); }
+[data-element="Planta"] { --el: #6fce6a; --el-soft: rgba(111, 206, 106, 0.2); }
+[data-element="Luz"] { --el: #ffd86b; --el-soft: rgba(255, 216, 107, 0.2); }
+[data-element="Oscuridad"] { --el: #b06ce0; --el-soft: rgba(176, 108, 224, 0.22); }
+
+.grid-cell[data-element] {
+  border-color: var(--el);
+  box-shadow: inset 0 0 16px var(--el-soft);
 }
 
-.grid-cell.aoe-warning::after {
-content: '⚠️ AoE';
-position: absolute;
-top: 4px;
-right: 5px;
-font-size: 0.64rem;
-color: #fca5a5;
-font-weight: 700;
+.grid-cell[data-element] .element-tag {
+  background: var(--el-soft);
+  border-color: var(--el);
+  box-shadow: 0 0 6px var(--el-soft);
+}
+
+.grid-cell[data-element] .unit-avatar {
+  filter: drop-shadow(0 0 6px var(--el-soft));
+}
+
+/* Estado listo vs ya actuó. El borde conserva siempre el color del tipo. */
+.grid-cell.unit-ready {
+  box-shadow: inset 0 1px 0 rgba(255, 235, 195, 0.1);
+}
+
+.grid-cell.unit-ready:not([data-element]) {
+  border-color: rgba(212, 162, 76, 0.48);
+}
+
+.grid-cell.unit-acted {
+  filter: brightness(0.62) saturate(0.7);
+  background: #17120d !important;
+  border-color: rgba(212, 175, 110, 0.18);
+  cursor: default;
+}
+
+/* Personajes y enemigos: borde del color de su tipo, también al actuar. */
+.tactical-grid .grid-cell[data-element] {
+  border-width: 2px;
+  border-color: var(--el);
+}
+
+.grid-cell.unit-acted[data-element],
+.grid-cell.unit-defeated[data-element] {
+  border-color: var(--el);
+}
+
+.empty-slot-hint {
+  margin: auto;
+  font-size: 0.72rem;
+  color: rgba(182, 162, 132, 0.6);
+  font-weight: 600;
 }
 
 /* Casilla con terreno activo de la unidad */
 .grid-cell.terrain-active {
-box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(108, 173, 120, 0.6);
 }
 
 /* Casilla seleccionada para mover */
 .grid-cell.selected {
-border: 2px solid var(--accent-gold);
-transform: scale(1.03);
+  border: 2px solid var(--accent-gold);
+  transform: scale(1.02);
+  box-shadow: 0 0 12px rgba(212, 162, 76, 0.38);
 }
 
 /* Previsualización de objetivo de habilidad */
 .grid-cell.player-target-preview {
-background: rgba(99, 102, 241, 0.28);
-border: 1px solid var(--accent-primary);
+  background: rgba(212, 162, 76, 0.22);
+  border: 1px solid var(--accent-gold);
 }
 
 /* Estado Overkill en enemigo a 0 HP */
 .grid-cell.overkill-state {
-background: rgba(220, 38, 38, 0.25);
-border: 2px solid #f43f5e;
-animation: pulseOverkill 1s infinite;
+  background: rgba(165, 42, 42, 0.28);
+  border: 2px solid #d95d52;
+  animation: pulseOverkill 1.1s infinite;
+}
+
+/* Barra de Overkill completada: el enemigo aún espera su desaparición. */
+.grid-cell.overkill-complete {
+  border-color: #ffd86b;
+  box-shadow: 0 0 18px rgba(255, 216, 107, 0.65), inset 0 0 14px rgba(255, 216, 107, 0.25);
+}
+
+.overkill-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  font-size: 0.6rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #ffd86b, #b8862b);
+  color: #1b1408;
+  letter-spacing: 0.02em;
+  z-index: 2;
+}
+
+/* Unidad canalizando golpe (hitTimingMs en vuelo) */
+.grid-cell.casting {
+  border-color: var(--accent-royal);
+  box-shadow: 0 0 12px rgba(79, 119, 150, 0.48);
+}
+
+.casting-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  font-size: 0.62rem;
+  background: #3d6380;
+  color: #eef6fc;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-weight: 700;
+}
+
+/* Destello de impacto y ráfaga de Fusion en enemigos */
+.grid-cell.hit-flash {
+  border-color: #d4834c;
+  box-shadow: 0 0 14px rgba(212, 131, 76, 0.55);
+}
+
+.grid-cell.fusion-burst {
+  border-color: var(--accent-gold);
+  box-shadow: 0 0 16px rgba(212, 162, 76, 0.78);
+}
+
+.impact-popup {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #9e332b;
+  color: #fff3eb;
+  z-index: 2;
+}
+
+.impact-popup.fusion {
+  background: linear-gradient(135deg, #d4a24c, #5d8aa8);
+  color: #16100a;
+}
+
+/* Enemigo fijado como objetivo al pulsarlo */
+.grid-cell.target-locked {
+  border: 2px solid var(--accent-gold);
+  background: radial-gradient(circle at center, rgba(201, 74, 63, 0.22), var(--bg-card));
+  box-shadow: 0 0 14px rgba(212, 162, 76, 0.45), inset 0 0 0 1px rgba(201, 74, 63, 0.45);
+}
+
+.target-lock-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #c9963b, #94661d);
+  color: #16100a;
+  letter-spacing: 0.02em;
+}
+
+/* Menú flotante al mantener pulsado (Skill arriba / Charge abajo) */
+.grid-cell.hold-menu-origin {
+  border: 2px solid var(--accent-gold);
+  box-shadow: 0 0 14px rgba(212, 162, 76, 0.4);
+}
+
+.astral-hold-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 90;
+}
+
+.astral-hold-option {
+  position: fixed;
+  background: linear-gradient(180deg, #2d2319, #1c150f);
+  border: 2px solid var(--border-ornate);
+  border-radius: var(--radius-sm);
+  padding: 0.35rem 0.55rem;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  color: var(--text-heading);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.7);
+  transition: transform 0.1s ease, border-color 0.1s ease, background 0.1s ease;
+}
+
+.astral-hold-option strong {
+  font-family: var(--font-display);
+  font-size: 0.84rem;
+}
+
+.astral-hold-option small {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
+
+.astral-hold-option.disabled {
+  opacity: 0.55;
+  border-color: rgba(212, 175, 110, 0.18);
+}
+
+.astral-hold-option.hovered-selected:not(.disabled) {
+  transform: scale(1.07);
+  border-color: #f6d48a;
+  background: linear-gradient(180deg, #b87e2d, #7c4f18);
+  color: #16100a;
+  box-shadow: 0 0 18px rgba(212, 162, 76, 0.75);
+}
+
+.astral-hold-option.hovered-selected:not(.disabled) small {
+  color: #24180b;
+  font-weight: 700;
+}
+
+.astral-hold-option.hovered-selected.disabled {
+  border-color: var(--accent-danger);
+}
+
+/* Arrastrar personaje tras mantener pulsado más tiempo */
+.grid-cell.drag-source {
+  opacity: 0.45;
+  border: 1px dashed var(--accent-gold);
+}
+
+.grid-cell.drag-target-hover {
+  border: 2px solid var(--accent-gold);
+  background: rgba(212, 162, 76, 0.22) !important;
+  transform: scale(1.03);
+}
+
+.astral-drag-ghost {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 95;
+  background: linear-gradient(180deg, #34281c, #1f1710);
+  border: 2px solid var(--accent-gold);
+  border-radius: var(--radius-sm);
+  padding: 0.45rem 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--text-heading);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.7);
+  font-size: 0.88rem;
+}
+
+.astral-drag-ghost span {
+  font-size: 1.45rem;
 }
 
 @keyframes pulseOverkill {
-0%, 100% { box-shadow: 0 0 6px rgba(244, 63, 94, 0.4); }
-50% { box-shadow: 0 0 16px rgba(244, 63, 94, 0.8); }
+  0%, 100% { box-shadow: 0 0 6px rgba(201, 74, 63, 0.4); }
+  50% { box-shadow: 0 0 16px rgba(212, 162, 76, 0.75); }
 }
 
 .element-tag {
-position: absolute;
-top: 4px;
-left: 6px;
-font-size: 0.68rem;
-padding: 1px 4px;
-border-radius: 4px;
-background: rgba(0, 0, 0, 0.55);
-font-weight: 700;
+  position: absolute;
+  top: 4px;
+  left: 5px;
+  font-size: 0.72rem;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(16, 12, 8, 0.72);
+  border: 1px solid rgba(212, 175, 110, 0.2);
 }
 
 .acted-badge {
-position: absolute;
-bottom: 22px;
-right: 5px;
-font-size: 0.62rem;
-background: rgba(16, 185, 129, 0.85);
-color: #052e16;
-padding: 0 4px;
-border-radius: 4px;
-font-weight: 800;
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  font-size: 0.62rem;
+  background: rgba(74, 128, 86, 0.9);
+  color: #eef7ef;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-weight: 700;
 }
 
 .unit-avatar {
-font-size: 1.7rem;
-line-height: 1;
+  font-size: 1.75rem;
+  line-height: 1;
+  margin-top: 0.85rem;
 }
 
 .unit-name {
-font-size: 0.72rem;
-font-weight: 600;
-margin-top: 0.2rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-heading);
+  margin-top: 0.15rem;
 }
 
-.unit-sp-mini {
-font-size: 0.64rem;
-color: #7dd3fc;
-font-weight: 700;
+.cell-bars {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin-top: 0.25rem;
+}
+
+.unit-stat-mini {
+  font-size: 0.67rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  justify-content: space-between;
+  padding: 0 2px;
 }
 
 .hp-bar {
-width: 82%;
-height: 5px;
-background: rgba(0, 0, 0, 0.5);
-border-radius: 99px;
-overflow: hidden;
-margin-top: 0.2rem;
+  width: 100%;
+  height: 6px;
+  background: rgba(10, 8, 5, 0.75);
+  border: 1px solid rgba(212, 175, 110, 0.15);
+  border-radius: 99px;
+  overflow: hidden;
 }
 
+/* El ancho lo mueve ui.js fotograma a fotograma: sin transición CSS. */
 .hp-fill {
-height: 100%;
-background: var(--accent-success);
-transition: width 0.25s ease;
+  height: 100%;
+  background: linear-gradient(90deg, #4b8556, #6fb37b);
+  will-change: width;
 }
 
 .hp-fill.enemy {
-background: var(--accent-danger);
+  background: linear-gradient(90deg, #9e352d, #cf564b);
 }
 
 .hp-fill.overkill {
-background: linear-gradient(90deg, #f43f5e, #fbbf24);
+  background: linear-gradient(90deg, #b83737, #d4a24c);
 }
 
-/* Registro de combate */
+/* Panel inferior de mando: Tarjetas + Crónica */
+.combat-bottom-deck {
+  display: grid;
+  grid-template-columns: 1.45fr 1fr;
+  gap: 1.15rem;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .combat-bottom-deck {
+    grid-template-columns: 1fr;
+  }
+}
+
+.deck-panel,
 .combat-center-panel {
-background: var(--bg-surface);
-border: 1px solid var(--border-subtle);
-border-radius: var(--radius-md);
-padding: 0.9rem;
-height: 100%;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-ornate);
+  border-radius: var(--radius-md);
+  padding: 0.9rem 1rem;
+  box-shadow: inset 0 1px 0 rgba(255, 235, 195, 0.05);
 }
 
+.deck-title {
+  font-size: 0.94rem;
+  color: #e8cfa0;
+  margin-bottom: 0.65rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.combat-skills-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+  gap: 0.65rem;
+}
+
+.skill-card-btn {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 0.65rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+  color: var(--text-main);
+  text-align: left;
+}
+
+.skill-card-btn.acted {
+  opacity: 0.68;
+  border-color: rgba(90, 150, 102, 0.4);
+}
+
+.skill-card-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr 1fr auto;
+  gap: 0.35rem;
+  width: 100%;
+  margin-top: 0.2rem;
+}
+
+.mini-action-btn {
+  padding: 0.36rem 0.45rem;
+  font-size: 0.75rem;
+  border-radius: 5px;
+  background: var(--bg-inset);
+  color: var(--text-main);
+  border: 1px solid var(--border-subtle);
+}
+
+.mini-action-btn:hover:not(:disabled) {
+  background: var(--bg-card-hover);
+  border-color: var(--border-ornate);
+}
+
+.mini-action-btn.special-ready {
+  background: linear-gradient(180deg, rgba(212, 162, 76, 0.28), rgba(158, 71, 54, 0.28));
+  border-color: var(--accent-gold);
+  color: #fae5b2;
+}
+
+.energy-bar {
+  width: 100%;
+  height: 5px;
+  background: rgba(10, 8, 5, 0.75);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.energy-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #4b7899, #84b4d6);
+  transition: width 0.25s ease;
+}
+
+/* Crónica de batalla */
 .combat-log {
-max-height: 360px;
-overflow-y: auto;
-display: flex;
-flex-direction: column;
-gap: 0.45rem;
-font-size: 0.8rem;
-color: var(--text-muted);
+  max-height: 265px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  padding-right: 0.25rem;
 }
 
 .log-entry {
-padding-bottom: 0.35rem;
-border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  padding: 0.32rem 0.45rem;
+  background: var(--bg-inset);
+  border-left: 2px solid var(--border-ornate);
+  border-radius: 4px;
+  line-height: 1.4;
+}
+
+/* ==========================================================================
+DAÑO FLOTANTE — números que suben desde la unidad golpeada
+========================================================================== */
+
+.damage-float {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 1.5rem;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 120;
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9), 0 0 12px rgba(0, 0, 0, 0.6);
+  animation: floatNumber 1.15s ease-out forwards;
+}
+
+.damage-float.damage {
+  color: #ff8a5c;
+}
+
+.damage-float.blocked {
+  color: #8fd6ff;
+  font-size: 1.2rem;
+}
+
+.damage-float.heal {
+  color: #7ee08f;
+}
+
+.damage-float.sp {
+  color: #7fc4ff;
+  font-size: 1.05rem;
+}
+
+.damage-float.charge {
+  color: #ffd86b;
+  font-size: 1rem;
+}
+
+.damage-float.fusion {
+  color: #ffe9a8;
+  font-size: 1.7rem;
+}
+
+@keyframes floatNumber {
+  0% { opacity: 0; transform: translate(-50%, -30%) scale(0.6); }
+  18% { opacity: 1; transform: translate(-50%, -62%) scale(1.16); }
+  70% { opacity: 1; transform: translate(-50%, -120%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -190%) scale(0.92); }
+}
+
+/* Sacudida y destello de la unidad golpeada */
+@keyframes hitShake {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-5px) rotate(-1deg); }
+  36% { transform: translateX(5px) rotate(1deg); }
+  54% { transform: translateX(-3px); }
+  72% { transform: translateX(2px); }
+}
+
+.grid-cell.hit-shake {
+  animation: hitShake 0.42s ease;
+}
+
+.grid-cell.healed {
+  border-color: #6fce6a;
+  box-shadow: inset 0 0 18px rgba(111, 206, 106, 0.4);
+}
+
+.grid-cell.fusion-state {
+  border-color: #ffe9a8;
+  box-shadow: 0 0 22px rgba(255, 233, 168, 0.7), inset 0 0 18px rgba(255, 233, 168, 0.35);
+}
+
+/* ==========================================================================
+CHARGE, PREVISIÓN DE DAÑO Y BOTÍN
+========================================================================== */
+
+.grid-cell.charging {
+  border-color: #ffd86b;
+  box-shadow: 0 0 14px rgba(255, 216, 107, 0.45), inset 0 0 14px rgba(255, 216, 107, 0.18);
+}
+
+.charge-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  font-size: 0.6rem;
+  background: linear-gradient(180deg, #e0b45c, #a97a22);
+  color: #1b1408;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-weight: 800;
+  z-index: 2;
+}
+
+.dmg-preview {
+  display: inline-block;
+  margin-top: 0.15rem;
+  font-size: 0.58rem;
+  font-weight: 800;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(10, 8, 5, 0.7);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.dmg-preview.top {
+  background: linear-gradient(180deg, #ffd86b, #d4a24c);
+  border-color: #ffe9a8;
+  color: #1b1408;
+  box-shadow: 0 0 10px rgba(255, 216, 107, 0.55);
+}
+
+.dmg-preview.low {
+  background: rgba(158, 47, 38, 0.82);
+  border-color: #e05a4b;
+  color: #ffe3dc;
+}
+
+.skill-card-btn[data-element] {
+  border-left: 3px solid var(--el);
+}
+
+.skill-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  font-size: 0.84rem;
+}
+
+.sp-tag {
+  color: #9fc7e6;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.skill-card-meta {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.charge-note {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #ffe1a0;
+  background: rgba(255, 216, 107, 0.12);
+  border: 1px solid rgba(255, 216, 107, 0.45);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+.skill-preview {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.skill-preview strong {
+  color: #ffcf8a;
+  font-size: 0.86rem;
+}
+
+.skill-preview.top strong {
+  color: #ffe9a8;
+}
+
+.skill-preview.low strong {
+  color: #f0a89c;
+}
+
+.skill-card-btn.is-charging {
+  border-color: #ffd86b;
+  background: linear-gradient(180deg, rgba(255, 216, 107, 0.14), var(--bg-card));
+}
+
+.mini-action-btn.charge-btn:not(:disabled) {
+  color: #ffe1a0;
+  border-color: rgba(255, 216, 107, 0.5);
+  background: rgba(255, 216, 107, 0.1);
+}
+
+.hud-pill.loot-pill {
+  border-color: #7bbf86;
+  color: #d6f0d9;
+  background: rgba(90, 150, 102, 0.18);
+}
+
+.badge-turn.enemy-phase {
+  border-color: rgba(201, 74, 63, 0.7);
+  color: #ffcdc4;
+  background: rgba(158, 47, 38, 0.28);
+  animation: enemyPhasePulse 1.2s infinite;
+}
+
+@keyframes enemyPhasePulse {
+  0%, 100% { box-shadow: 0 0 0 rgba(201, 74, 63, 0); }
+  50% { box-shadow: 0 0 12px rgba(201, 74, 63, 0.45); }
+}
+
+/* ==========================================================================
+MODO PANTALLA COMPLETA / ESCRITORIO — todo el combate sin deslizar la página
+========================================================================== */
+
+@media (min-width: 1024px) and (min-height: 600px) {
+  body.combat-active {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  body.combat-active .app-shell {
+    height: 100dvh;
+    min-height: 0;
+    padding-bottom: 0;
+    max-width: 1560px;
+  }
+
+  body.combat-active .top-bar {
+    padding: 0.4rem 1rem;
+    flex: 0 0 auto;
+  }
+
+  body.combat-active .game-title {
+    font-size: 0.92rem;
+  }
+
+  body.combat-active .brand-badge {
+    width: 30px;
+    height: 30px;
+    font-size: 0.86rem;
+  }
+
+  body.combat-active .player-rank {
+    font-size: 0.74rem;
+  }
+
+  body.combat-active .resource-pill {
+    padding: 0.22rem 0.6rem;
+    font-size: 0.8rem;
+  }
+
+  body.combat-active .bottom-nav {
+    display: none;
+  }
+
+  body.combat-active .screen-container {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    padding: 0.55rem 0.85rem;
+  }
+
+  body.combat-active #screen-combat.active {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+  }
+
+  body.combat-active .combat-header {
+    margin-bottom: 0;
+    flex-wrap: nowrap;
+  }
+
+  body.combat-active .combat-header h2 {
+    font-size: 1rem;
+  }
+
+  body.combat-active .badge-turn {
+    margin-top: 0.1rem;
+    font-size: 0.74rem;
+    padding: 0.12rem 0.55rem;
+  }
+
+  body.combat-active .combat-controls button {
+    padding: 0.34rem 0.7rem;
+    font-size: 0.78rem;
+  }
+
+  body.combat-active .combat-tactical-hud {
+    margin-bottom: 0;
+    padding: 0.3rem 0.65rem;
+    font-size: 0.74rem;
+    gap: 0.4rem;
+    flex: 0 0 auto;
+  }
+
+  body.combat-active .hud-pill {
+    padding: 0.14rem 0.5rem;
+  }
+
+  body.combat-active .battlefield {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin-bottom: 0;
+    gap: 0.8rem;
+  }
+
+  body.combat-active .grid-wrapper {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 0.5rem 0.65rem;
+  }
+
+  body.combat-active .grid-title-row {
+    margin-bottom: 0.3rem;
+    flex-wrap: nowrap;
+  }
+
+  body.combat-active .grid-title-row h3 {
+    font-size: 0.88rem;
+    white-space: nowrap;
+  }
+
+  body.combat-active .gesture-chips {
+    display: none;
+  }
+
+  body.combat-active .grid-subnote {
+    font-size: 0.66rem;
+    text-align: right;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 55%;
+  }
+
+  body.combat-active .column-bonuses-legend {
+    margin-bottom: 0.3rem;
+    font-size: 0.66rem;
+  }
+
+  body.combat-active .tactical-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 0.45rem;
+  }
+
+  body.combat-active .grid-cell {
+    min-height: 0;
+    padding: 0.25rem 0.3rem 0.3rem;
+    overflow: hidden;
+  }
+
+  body.combat-active .unit-avatar {
+    font-size: clamp(1rem, 2.5vh, 1.8rem);
+    margin-top: 0.5rem;
+  }
+
+  body.combat-active .unit-name {
+    font-size: 0.7rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  body.combat-active .unit-stat-mini {
+    font-size: 0.6rem;
+  }
+
+  body.combat-active .combat-bottom-deck {
+    flex: 0 0 auto;
+    max-height: 32vh;
+    gap: 0.8rem;
+    min-height: 0;
+  }
+
+  body.combat-active .deck-panel,
+  body.combat-active .combat-center-panel {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: 32vh;
+    padding: 0.5rem 0.65rem;
+    overflow: hidden;
+  }
+
+  body.combat-active .deck-title {
+    font-size: 0.78rem;
+    margin-bottom: 0.3rem;
+    padding-bottom: 0.2rem;
+    flex: 0 0 auto;
+  }
+
+  body.combat-active .combat-skills-bar {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+    gap: 0.45rem;
+    padding-right: 0.15rem;
+  }
+
+  body.combat-active .combat-log {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    font-size: 0.74rem;
+  }
+
+  body.combat-active .skill-card-btn {
+    padding: 0.35rem 0.45rem;
+    gap: 0.2rem;
+  }
+
+  body.combat-active .skill-card-head {
+    font-size: 0.74rem;
+  }
+
+  body.combat-active .skill-card-meta {
+    font-size: 0.64rem;
+  }
+
+  body.combat-active .mini-action-btn {
+    padding: 0.2rem 0.25rem;
+    font-size: 0.64rem;
+  }
+}
+/* ==========================================================================
+COMBATIENTES VISIBLES — quien ataca se destaca antes del impacto
+========================================================================== */
+
+.grid-cell.unit-acting {
+  z-index: 6;
+  border: 2px solid #ffe9a8;
+  box-shadow: 0 0 0 2px rgba(255, 233, 168, 0.85), 0 0 26px rgba(255, 216, 107, 0.7);
+}
+
+.grid-cell.enemy-acting {
+  z-index: 6;
+  border: 2px solid #ff7a68;
+  background: rgba(122, 24, 18, 0.4) !important;
+  box-shadow: 0 0 0 2px rgba(255, 122, 104, 0.85), 0 0 30px rgba(220, 70, 50, 0.75);
+  animation: enemyActingBreathe 0.55s ease-in-out infinite alternate;
+}
+
+.grid-cell.unit-acting .unit-avatar,
+.grid-cell.enemy-acting .unit-avatar {
+  animation: attackerPop 0.5s ease-in-out infinite alternate;
+}
+
+@keyframes attackerPop {
+  from { transform: scale(1); filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.7)); }
+  to { transform: scale(1.28); filter: drop-shadow(0 0 12px rgba(255, 255, 255, 0.95)); }
+}
+
+@keyframes enemyActingBreathe {
+  from { filter: brightness(1); }
+  to { filter: brightness(1.25); }
+}
+
+.grid-cell.under-attack {
+  animation: underAttackPulse 0.5s ease-in-out infinite alternate;
+}
+
+@keyframes underAttackPulse {
+  from { box-shadow: inset 0 0 0 2px rgba(255, 107, 90, 0.35); }
+  to { box-shadow: inset 0 0 0 2px rgba(255, 107, 90, 0.95), 0 0 16px rgba(255, 90, 70, 0.6); }
+}
+
+/* Cartel central del atacante */
+.combat-spotlight {
+  position: fixed;
+  left: 50%;
+  top: 27%;
+  transform: translate(-50%, -10px) scale(0.94);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 106;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 1.05rem;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(40, 30, 19, 0.97), rgba(20, 15, 10, 0.97));
+  border: 2px solid var(--accent-gold);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 26px rgba(212, 162, 76, 0.5);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.combat-spotlight.active {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+
+.combat-spotlight .spotlight-avatar {
+  font-size: 1.7rem;
+  line-height: 1;
+  animation: attackerPop 0.5s ease-in-out infinite alternate;
+}
+
+.combat-spotlight .spotlight-text {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.94rem;
+  color: #fff3d6;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  max-width: 60vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.combat-spotlight[data-side="enemy"] {
+  border-color: #e05a4b;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 28px rgba(224, 90, 75, 0.6);
+}
+
+.combat-spotlight[data-side="enemy"] .spotlight-text {
+  color: #ffd6ce;
+}
+
+/* ==========================================================================
+CUT-INS DE DEFINITIVAS — varios personajes a la vez antes de ejecutarlas
+========================================================================== */
+
+.ultimate-cutin-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 110;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: flex-start;
+  gap: 0.7rem;
+  padding: 6vh 1rem 0;
+}
+
+.ultimate-cutin {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 182px;
+  padding: 0.55rem 0.95rem;
+  background: linear-gradient(135deg, rgba(32, 24, 15, 0.98), rgba(62, 45, 25, 0.98));
+  border: 2px solid var(--el, var(--accent-gold));
+  border-radius: 10px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65), 0 0 26px var(--el-soft, rgba(212, 162, 76, 0.4));
+  animation: cutInPop 0.5s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+.ultimate-cutin .cutin-avatar {
+  font-size: 2rem;
+  line-height: 1;
+  filter: drop-shadow(0 0 8px var(--el, #d4a24c));
+}
+
+.ultimate-cutin .cutin-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.ultimate-cutin .cutin-info strong {
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  color: #fff3d6;
+}
+
+.ultimate-cutin .cutin-info small {
+  font-size: 0.72rem;
+  color: #ffd88a;
+  white-space: nowrap;
+}
+
+@keyframes cutInPop {
+  0% { opacity: 0; transform: translateY(20px) scale(0.84); }
+  60% { opacity: 1; transform: translateY(0) scale(1.05); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ==========================================================================
+OLEADAS Y MODO AUTO
+========================================================================== */
+
+.hud-pill.wave-banner-pill {
+  border-color: #d95d52;
+  color: #ffe2da;
+  background: linear-gradient(90deg, rgba(158, 47, 38, 0.45), rgba(212, 162, 76, 0.2));
+  font-weight: 700;
+  animation: waveBannerGlow 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes waveBannerGlow {
+  from { box-shadow: 0 0 0 rgba(212, 162, 76, 0); }
+  to { box-shadow: 0 0 14px rgba(212, 162, 76, 0.55); }
+}
+
+#btn-auto-combat.auto-on {
+  background: linear-gradient(180deg, #4b8556, #2f5f3b);
+  border-color: #8fd6a0;
+  color: #eafbef;
+  box-shadow: 0 0 14px rgba(111, 206, 106, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  animation: autoPulse 1.5s ease-in-out infinite alternate;
+}
+
+@keyframes autoPulse {
+  from { box-shadow: 0 0 6px rgba(111, 206, 106, 0.3); }
+  to { box-shadow: 0 0 16px rgba(111, 206, 106, 0.7); }
+}
+
+/* ==========================================================================
+ORBES DE BOTÍN — viajan del enemigo golpeado hasta la aliada
+========================================================================== */
+
+.loot-orb-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 115;
+}
+
+.loot-orb {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  width: 17px;
+  height: 17px;
+  display: grid;
+  place-items: center;
+  font-size: 0.62rem;
+  font-weight: 900;
+  line-height: 1;
+  border-radius: 50%;
+  transition-property: left, top;
+  transition-timing-function: cubic-bezier(0.42, 0.05, 0.58, 0.95);
+  will-change: left, top;
+  animation: orbPop 0.26s ease-out;
+}
+
+/* Partículas de HP y SP que caen del enemigo antes de viajar a las aliadas.
+   Caen por toda la casilla y quedan translúcidas para ver al enemigo debajo. */
+.loot-drops {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  overflow: hidden;
+}
+
+.loot-drop {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  font-size: 0.5rem;
+  font-weight: 900;
+  line-height: 1;
+  border-radius: 50%;
+  opacity: 0;
+  animation: lootDropFall 0.9s ease-out forwards;
+}
+
+.loot-drop.heal {
+  background: radial-gradient(circle at 35% 30%, #d8ffe0, #47a35d 70%);
+  color: #0d2413;
+  box-shadow: 0 0 8px rgba(111, 230, 140, 0.85);
+}
+
+.loot-drop.sp {
+  background: radial-gradient(circle at 35% 30%, #d9eeff, #3d7fb8 70%);
+  color: #06141d;
+  box-shadow: 0 0 8px rgba(120, 190, 255, 0.85);
+}
+
+@keyframes lootDropFall {
+  0% { opacity: 0; transform: translate(-50%, calc(-50% - 12px)) scale(0.5); }
+  45% { opacity: 0.85; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0.55; transform: translate(-50%, calc(-50% + 4px)) scale(0.94); }
+}
+
+.loot-orb.heal {
+  background: radial-gradient(circle at 35% 30%, #d8ffe0, #47a35d 70%);
+  color: #0d2413;
+  box-shadow: 0 0 12px rgba(111, 230, 140, 0.9);
+}
+
+.loot-orb.sp {
+  background: radial-gradient(circle at 35% 30%, #d9eeff, #3d7fb8 70%);
+  color: #06141d;
+  box-shadow: 0 0 12px rgba(120, 190, 255, 0.9);
+}
+
+@keyframes orbPop {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* ==========================================================================
+ZONA DE IMPACTO DE LAS DEFINITIVAS — explota también en casillas vacías
+========================================================================== */
+
+/* Marca de la zona mientras la definitiva está en el aire. */
+.grid-cell.zone-preview {
+  border-color: #ffe9a8 !important;
+  box-shadow: inset 0 0 0 2px rgba(255, 233, 168, 0.75);
+  animation: zonePreviewPulse 0.6s ease-in-out infinite alternate;
+}
+
+@keyframes zonePreviewPulse {
+  from { box-shadow: inset 0 0 0 1px rgba(255, 233, 168, 0.45); }
+  to { box-shadow: inset 0 0 0 3px rgba(255, 233, 168, 0.95), 0 0 14px rgba(255, 216, 107, 0.55); }
+}
+
+.zone-burst {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 4;
+  background: radial-gradient(
+    circle at center,
+    var(--el, #ffd86b) 0%,
+    var(--el-soft, rgba(255, 216, 107, 0.6)) 46%,
+    transparent 80%
+  );
+  border: 3px solid var(--el, #ffd86b);
+  animation: zoneBlast 0.76s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+
+@keyframes zoneBlast {
+  0% { opacity: 0; transform: scale(0.5); }
+  20% { opacity: 1; transform: scale(1.04); box-shadow: 0 0 34px var(--el, #ffd86b); }
+  65% { opacity: 0.8; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.16); }
+}
+
+/* ==========================================================================
+DERROTA — animación propia al caer un personaje o un enemigo
+========================================================================== */
+
+.grid-cell.unit-defeated {
+  pointer-events: none;
+  animation: unitDefeat 0.95s ease-in forwards;
+}
+
+.grid-cell.unit-defeated .unit-avatar {
+  animation: unitDefeatAvatar 0.95s ease-in forwards;
+}
+
+.defeat-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  font-size: 0.58rem;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #6b2b25, #33120f);
+  border: 1px solid #c9684b;
+  color: #ffd9ce;
+  z-index: 3;
+}
+
+@keyframes unitDefeat {
+  0% { opacity: 1; transform: none; filter: none; }
+  18% { opacity: 1; transform: scale(1.05) rotate(-2deg); filter: brightness(2.1) saturate(0.3); }
+  60% { opacity: 0.8; transform: scale(1) rotate(1deg); filter: grayscale(0.8) brightness(0.75); }
+  100% { opacity: 0; transform: scale(0.8) rotate(4deg) translateY(8px); filter: grayscale(1) brightness(0.35); }
+}
+
+@keyframes unitDefeatAvatar {
+  0% { transform: rotate(0) scale(1); }
+  35% { transform: rotate(-9deg) scale(0.92); }
+  100% { transform: rotate(14deg) scale(0.7); }
+}
+
+/* ==========================================================================
+EFECTIVIDAD DEL TIPO — flecha sobre cada personaje al marcar un objetivo
+========================================================================== */
+
+.effect-mark {
+  display: inline-block;
+  font-size: 0.62rem;
+  font-weight: 900;
+  padding: 0 4px;
+  border-radius: 4px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.effect-mark.strong {
+  background: rgba(63, 143, 84, 0.94);
+  border: 1px solid #9df0b3;
+  color: #eaffef;
+  box-shadow: 0 0 8px rgba(111, 230, 140, 0.45);
+}
+
+.effect-mark.weak {
+  background: rgba(158, 47, 38, 0.94);
+  border: 1px solid #f0a89c;
+  color: #ffe4de;
+  box-shadow: 0 0 8px rgba(224, 90, 75, 0.45);
+}
+
+.grid-cell .effect-mark {
+  position: absolute;
+  top: 26px;
+  left: 4px;
+  z-index: 3;
 }
