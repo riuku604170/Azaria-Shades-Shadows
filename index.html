@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Azaria Shades &amp; Shadows | RPG Táctico 3x3</title>
   <!-- Hojas de estilo separadas por responsabilidad -->
-  <link rel="stylesheet" href="css/main.css" />
-  <link rel="stylesheet" href="css/combat.css" />
-  <link rel="stylesheet" href="css/ui-screens.css" />
-  <link rel="stylesheet" href="css/modals.css" />
+  <link rel="stylesheet" href="css/main.css?v=2026-12-10c" />
+  <link rel="stylesheet" href="css/combat.css?v=2026-12-10c" />
+  <link rel="stylesheet" href="css/ui-screens.css?v=2026-12-10c" />
+  <link rel="stylesheet" href="css/modals.css?v=2026-12-10c" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -28,7 +28,7 @@
           <span id="res-stamina">100/100</span>
         </div>
         <div class="resource-pill" title="Oro">
-          <span class="res-icon">🪙</span>
+          <span class="res-icon">💰</span>
           <span id="res-gold">5,000</span>
         </div>
         <div class="resource-pill accent" title="Cristales Estelares (Invocación)">
@@ -52,8 +52,11 @@
           </div>
           <div class="lobby-actions">
             <div class="lore-banner">
-              <h2>Crónicas del Plano Astral</h2>
-              <p>Dirige a tus guardianas en el tablero táctico 3x3, sincroniza sus tiempos de impacto para activar <strong>FUSION</strong>, aprovecha los bonos de terreno y remata jefes con <strong>OVERKILL</strong>.</p>
+              <div class="lore-banner-header">
+                <h2>Crónicas del Plano Astral</h2>
+                <button class="btn-ghost btn-guide-shortcut" data-nav="guide">📜 Abrir Guía</button>
+              </div>
+              <p>Dirige a tus guardianas en el tablero táctico 3x3, sincroniza sus tiempos de impacto para activar <strong>FUSION</strong>, aprovecha los bonos de terreno y remata enemigos con <strong>OVERKILL</strong>.</p>
             </div>
             <div class="quick-grid">
               <button class="action-card primary" data-nav="combat">
@@ -95,48 +98,64 @@
             <span id="combat-turn-indicator" class="badge-turn">Turno 1 — Fase del Jugador</span>
           </div>
           <div class="combat-controls">
+            <button id="btn-fullscreen" class="btn-ghost" title="Muestra el combate a pantalla completa sin deslizar la página">⛶ Pantalla completa</button>
+            <button id="btn-sound-toggle" class="btn-ghost" title="Activar o silenciar los sonidos">🔊 Sonido</button>
             <button id="btn-auto-combat" class="btn-ghost" title="Ejecuta automáticamente las acciones óptimas de Fusion y SP">🤖 AUTO</button>
             <button id="btn-end-turn" class="btn-primary">Finalizar Fase ⏭️</button>
             <button id="btn-flee-combat" class="btn-ghost">Retirarse</button>
           </div>
         </div>
 
-        <!-- Panel de estado táctico: Habilidad de Líder, Orbes Fusion y Guía de Gestos -->
+        <!-- Panel de estado táctico: Líder, Fusion y estado actual -->
         <div id="combat-tactical-hud" class="combat-tactical-hud"></div>
 
-        <!-- Barra de acciones rápidas / tarjetas individuales por personaje -->
-        <div id="combat-skills-bar" class="combat-skills-bar"></div>
+        <!-- Cartel del personaje o enemigo que está atacando -->
+        <div id="combat-spotlight" class="combat-spotlight" aria-live="polite"></div>
 
+        <!-- Arena principal: Tableros 3x3 enfrentados directamente -->
         <div class="battlefield">
           <!-- Tablero aliado 3x3: REAR | MIDDLE | VANGUARD -->
           <div class="grid-wrapper">
-            <h3>Formación Aliada (REAR · MIDDLE · VANGUARD)</h3>
-            <p class="grid-hint">
-              <strong>Clic:</strong> Ataque Normal · <strong>Arrastrar ↑:</strong> Especial (SP) · <strong>Arrastrar ↓:</strong> Charge (+SP) · <strong>Mantener/Clic vacío:</strong> Mover
-            </p>
+            <div class="grid-title-row">
+              <h3>🛡️ Formación Aliada</h3>
+              <div class="gesture-chips">
+                <span>Clic: Atacar</span>
+                <span>Mantener: Skill / Charge (+50%)</span>
+                <span>Mantener +: Arrastrar</span>
+              </div>
+            </div>
             <div class="column-bonuses-legend">
-              <span>REAR: DEF +5%</span>
-              <span>MIDDLE: HEAL +5%</span>
-              <span>VANGUARD: ATK +5%</span>
+              <span>Retaguardia · DEF +5%</span>
+              <span>Centro · CUR +5%</span>
+              <span>Vanguardia · ATK +5%</span>
             </div>
             <div id="ally-grid" class="tactical-grid ally"></div>
           </div>
 
-          <!-- Registro rápido de batalla -->
-          <div class="combat-center-panel">
-            <div id="combat-log" class="combat-log"></div>
-          </div>
-
           <!-- Tablero enemigo 3x3 -->
-          <div class="grid-wrapper">
-            <h3>Fuerzas Enemigas (3x3)</h3>
-            <p class="grid-hint">Al reducir a 0 HP a un jefe con Overkill, sigue atacándolo para llenar su barra roja.</p>
+          <div class="grid-wrapper enemy-wrapper">
+            <div class="grid-title-row">
+              <h3>⚔️ Fuerzas Enemigas</h3>
+              <span class="grid-subnote">Pulsa un enemigo para marcarlo y ver quién hará más daño · El enemigo ataca sin aviso</span>
+            </div>
             <div class="column-bonuses-legend">
-              <span>VANGUARD</span>
-              <span>MIDDLE</span>
-              <span>REAR</span>
+              <span>Vanguardia</span>
+              <span>Centro</span>
+              <span>Retaguardia</span>
             </div>
             <div id="enemy-grid" class="tactical-grid enemy"></div>
+          </div>
+        </div>
+
+        <!-- Panel inferior de mando: Tarjetas de escuadrón y Crónica de batalla -->
+        <div class="combat-bottom-deck">
+          <div class="deck-panel">
+            <h4 class="deck-title">📜 Órdenes del Escuadrón</h4>
+            <div id="combat-skills-bar" class="combat-skills-bar"></div>
+          </div>
+          <div class="combat-center-panel">
+            <h4 class="deck-title">🪶 Crónica de Batalla</h4>
+            <div id="combat-log" class="combat-log"></div>
           </div>
         </div>
       </section>
@@ -147,14 +166,17 @@
           <div class="banner-info">
             <span class="tag-rate">Probabilidad SSR: 5% | Pity garantizado: <strong id="pity-counter">0/50</strong></span>
             <h2>Banner Estelar: Ecos del Crepúsculo</h2>
-            <p>Invoca guardianas de distintos elementos. Los duplicados otorgan Fragmentos de Ascensión y Esencia de Vínculo.</p>
+            <p>Invoca guardianas de distintos elementos. Cada invocación da Corazones: R +5, SR +10 y SSR +15, sea nueva o repetida.</p>
+            <div class="gacha-menu">
+              <button id="btn-gacha-info" class="btn-ghost" type="button">ℹ️ Reglas</button>
+              <button id="btn-gacha-history" class="btn-ghost" type="button">🕘 Historial</button>
+            </div>
             <div class="gacha-buttons">
               <button id="btn-pull-1" class="btn-primary">Invocar x1 (💎 300)</button>
               <button id="btn-pull-10" class="btn-accent">Invocar x10 (💎 2,700)</button>
             </div>
           </div>
         </div>
-        <div id="gacha-results" class="gacha-results-grid"></div>
       </section>
 
       <!-- PANTALLA 4: CUARTEL / PERSONAJES -->
@@ -175,6 +197,15 @@
         </div>
         <div id="intimacy-grid" class="cards-grid"></div>
       </section>
+
+      <!-- PANTALLA 6: CÓDICE / GUÍA DEL COMANDANTE -->
+      <section id="screen-guide" class="screen">
+        <div class="section-header">
+          <h2>📜 Códice del Comandante — Guía Completa</h2>
+          <p>Manual ilustrado con todas las mecánicas de combate 3×3, sincronización Fusion, Gacha, progresión y vínculos.</p>
+        </div>
+        <div id="guide-container"></div>
+      </section>
     </main>
 
     <!-- Barra de navegación inferior -->
@@ -184,8 +215,18 @@
       <button class="nav-btn" data-nav="gacha">✨ Invocar</button>
       <button class="nav-btn" data-nav="roster">🛡️ Cuartel</button>
       <button class="nav-btn" data-nav="intimacy">💗 Vínculos</button>
+      <button class="nav-btn" data-nav="guide">📜 Guía</button>
     </nav>
   </div>
+
+  <!-- Capa de cut-ins de definitivas: varios personajes pueden aparecer a la vez -->
+  <div id="ultimate-cutin-layer" class="ultimate-cutin-layer"></div>
+
+  <!-- Capa de orbes de botín: vuelan del enemigo golpeado hasta cada aliada -->
+  <div id="loot-orb-layer" class="loot-orb-layer"></div>
+
+  <!-- Presentación de la invocación: un personaje cada vez y resumen final -->
+  <div id="gacha-reveal-layer" class="gacha-reveal-layer hidden"></div>
 
   <!-- Modal genérico reutilizable -->
   <div id="modal-overlay" class="modal-overlay hidden">
@@ -195,6 +236,6 @@
   </div>
 
   <!-- Punto de entrada modular -->
-  <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/main.js?v=2026-12-10c"></script>
 </body>
 </html>

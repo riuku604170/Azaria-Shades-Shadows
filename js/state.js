@@ -16,6 +16,10 @@ const DEFAULT_STATE = {
     affectionEssence: 25
   },
   pityCounter: 0,
+  // Mini-pity: cada 10 tiradas seguidas sin SR o SSR garantiza un SR.
+  srPityCounter: 0,
+  // Historial de invocaciones (más reciente al final).
+  gachaHistory: [],
   secretaryId: 'char_seraphina',
   // Unidades poseídas por el jugador
   ownedUnits: [
@@ -42,6 +46,18 @@ const DEFAULT_STATE = {
 
 let gameState = loadState();
 
+function mergeWithDefaultState(parsed) {
+  const base = structuredClone(DEFAULT_STATE);
+  return {
+    ...base,
+    ...parsed,
+    resources: {
+      ...base.resources,
+      ...(parsed.resources || {})
+    }
+  };
+}
+
 /**
  * Carga la partida desde localStorage o inicializa una nueva.
  */
@@ -49,7 +65,7 @@ function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return structuredClone(DEFAULT_STATE);
-    return { ...structuredClone(DEFAULT_STATE), ...JSON.parse(raw) };
+    return mergeWithDefaultState(JSON.parse(raw));
   } catch (err) {
     console.error('Error al cargar partida, usando estado por defecto:', err);
     return structuredClone(DEFAULT_STATE);
@@ -104,10 +120,17 @@ export function importSaveFromFile(file) {
     reader.onload = (e) => {
       try {
         const parsed = JSON.parse(e.target.result);
-        if (!parsed.resources || !Array.isArray(parsed.ownedUnits)) {
+        if (
+          typeof parsed !== 'object' ||
+          parsed === null ||
+          Array.isArray(parsed) ||
+          !parsed.resources ||
+          typeof parsed.resources !== 'object' ||
+          !Array.isArray(parsed.ownedUnits)
+        ) {
           throw new Error('Formato de guardado inválido.');
         }
-        gameState = parsed;
+        gameState = mergeWithDefaultState(parsed);
         saveState();
         resolve(gameState);
       } catch (err) {

@@ -4,8 +4,8 @@
  * e incremento de Intimidad con desbloqueo de escenas.
  */
 
-import { getCharacterTemplate } from './data-characters.js';
-import { getState, saveState } from './state.js';
+import { getCharacterTemplate, MAX_INTIMACY_LEVEL } from './data-characters.js?v=2026-12-10c';
+import { getState, saveState } from './state.js?v=2026-12-10c';
 
 /**
  * Calcula HP, ATK, DEF y HEAL reales según nivel, estrellas e intimidad.
@@ -46,31 +46,141 @@ export function levelUpUnit(charId) {
   return { ok: true, msg: `¡Subió a nivel ${unit.level}!` };
 }
 
+/** Fragmentos de la primera ascensión. Cada estrella siguiente cuesta más. */
+export const SHARDS_PER_STAR = 10;
+/** Estrellas máximas de una unidad. */
+export const MAX_STARS = 5;
+/** Fragmentos que entrega un duplicado según su rareza. */
+export const DUPLICATE_SHARDS = { SSR: 30, SR: 15, R: 5 };
+/** Gemas que entrega un duplicado cuando ya no puede subir más. */
+export const DUPLICATE_GEMS = { SSR: 500, SR: 200, R: 80 };
+
 /**
- * Entrega Esencia de Vínculo para subir la Intimidad de una unidad.
+ * Fragmentos que cuesta pasar de una estrella a la siguiente.
+ * Subir una estrella ya ascendida cuesta más que la anterior.
  */
-export function giftIntimacyEssence(charId, amount = 5) {
+export function ascensionShardCost(currentStars) {
+  return SHARDS_PER_STAR * Math.max(1, currentStars);
+}
+
+/**
+ * Fragmentos totales que faltan para llevar la unidad a MAX_STARS.
+ * Es el tope de fragmentos que puede guardar: no se obtienen sobrantes.
+ */
+export function shardsToMaxStars(unit) {
+  if (!unit || unit.stars >= MAX_STARS) return 0;
+  let total = 0;
+  for (let s = unit.stars; s < MAX_STARS; s++) total += ascensionShardCost(s);
+  return total;
+}
+
+/**
+ * Sube una estrella a una unidad gastando los Fragmentos de Ascensión que
+ * entregan los duplicados del gacha.
+ */
+export function ascendUnitWithShards(charId) {
   const state = getState();
   const unit = state.ownedUnits.find((u) => u.charId === charId);
   if (!unit) return { ok: false, msg: 'Unidad no encontrada.' };
 
-  if (state.resources.affectionEssence < amount) {
-    return { ok: false, msg: 'No tienes suficiente Esencia de Vínculo.' };
+  if (unit.stars >= MAX_STARS) {
+    return { ok: false, msg: `Esta unidad ya tiene el máximo de estrellas (${MAX_STARS}★).` };
   }
 
-  state.resources.affectionEssence -= amount;
-  unit.intimacyExp += amount * 20;
+  const cost = ascensionShardCost(unit.stars);
+  if (unit.shards < cost) {
+    return {
+      ok: false,
+      msg: `Necesitas ${cost} Fragmentos de Ascensión y tienes ${unit.shards}.`
+    };
+  }
+
+  unit.shards -= cost;
+  unit.stars += 1;
+  saveState();
+  return { ok: true, newStars: unit.stars, msg: `¡Subió a ${unit.stars}★!` };
+}
+
+/**
+ * Corazones que cuesta completar el nivel de vínculo actual.
+ * Cada nivel cuesta 5 más que el anterior: 5, 10, 15 y 20.
+ * `intimacyExp` guarda los corazones ya entregados en el nivel actual.
+ */
+export function intimacyGiftCost(unit) {
+  if (!unit || unit.intimacyLevel >= MAX_INTIMACY_LEVEL) return 0;
+  return unit.intimacyLevel * 5;
+}
+
+/**
+ * Guardados antiguos: la EXP iba de 0 a 100. Se convierte a corazones del nivel.
+ */
+function normalizeIntimacyExp(unit) {
+  const cost = intimacyGiftCost(unit);
+  if (!cost) return 0;
+  if (unit.intimacyExp > cost) {
+    unit.intimacyExp = Math.round((unit.intimacyExp / 100) * cost);
+  }
+  return unit.intimacyExp;
+}
+
+/** Corazones que faltan para completar el nivel actual. */
+export function intimacyHeartsLeft(unit) {
+  const cost = intimacyGiftCost(unit);
+  if (!cost) return 0;
+  return Math.max(0, cost - normalizeIntimacyExp(unit));
+}
+
+/** Corazones que faltan para llegar al vínculo máximo. */
+export function intimacyHeartsToMax(unit) {
+  if (!unit || unit.intimacyLevel >= MAX_INTIMACY_LEVEL) return 0;
+  let total = intimacyHeartsLeft(unit);
+  for (let lvl = unit.intimacyLevel + 1; lvl < MAX_INTIMACY_LEVEL; lvl++) total += lvl * 5;
+  return total;
+}
+
+/**
+ * Entrega Esencia de Vínculo (corazones) a una unidad.
+ * `amount` es el número de corazones; si es null se completa el nivel actual.
+ * Nunca gasta más corazones de los que tiene el jugador ni más de los que
+ * faltan para el vínculo máximo.
+ */
+export function giftIntimacyEssence(charId, amount = null) {
+  const state = getState();
+  const unit = state.ownedUnits.find((u) => u.charId === charId);
+  if (!unit) return { ok: false, msg: 'Unidad no encontrada.' };
+
+  if (unit.intimacyLevel >= MAX_INTIMACY_LEVEL) {
+    return { ok: false, msg: `El vínculo con ${charId} ya está en el nivel máximo (${MAX_INTIMACY_LEVEL}).` };
+  }
+
+  normalizeIntimacyExp(unit);
+  const available = state.resources.affectionEssence;
+  const wanted = amount === null ? intimacyHeartsLeft(unit) : Math.floor(amount);
+  const hearts = Math.min(Math.max(0, wanted), available, intimacyHeartsToMax(unit));
+
+  if (hearts <= 0) {
+    return {
+      ok: false,
+      msg: available <= 0 ? 'No tienes Esencia de Vínculo.' : 'No puedes regalar más ahora.'
+    };
+  }
+
+  state.resources.affectionEssence -= hearts;
+  unit.intimacyExp += hearts;
 
   let leveledUp = false;
-  while (unit.intimacyExp >= 100) {
-    unit.intimacyExp -= 100;
+  while (unit.intimacyLevel < MAX_INTIMACY_LEVEL && unit.intimacyExp >= intimacyGiftCost(unit)) {
+    unit.intimacyExp -= intimacyGiftCost(unit);
     unit.intimacyLevel += 1;
     leveledUp = true;
   }
+  if (unit.intimacyLevel >= MAX_INTIMACY_LEVEL) unit.intimacyExp = 0;
 
   saveState();
   return {
     ok: true,
+    cost: hearts,
+    hearts,
     leveledUp,
     newLevel: unit.intimacyLevel
   };

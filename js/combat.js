@@ -1,34 +1,103 @@
 /**
  * COMBAT.JS
- * Implementación fiel del sistema de combate inspirado en Astral Stairways:
+ * Motor de combate táctico por rondas (3x3), inspirado en Astral Stairways:
  * - FormationManager: Columnas REAR (DEF +5%), MIDDLE (HEAL +5%), VANGUARD (ATK +5%).
- * - TerrainManager: Evaluación dinámica de Terrain Skills (Blaze, Flow, Diamond, Tengen, etc.).
- * - ActionManager & SPManager: Tocar = Ataque Normal, Deslizar ↑ = Especial (SP), Deslizar ↓ = Charge (+SP).
- * - FusionManager: Sincronización temporal de impactos sobre un mismo enemigo -> Skill Orbs & Recovery Orbs.
- * - DamageCalculator: (ATK * (1 + Líder + Terreno + Columna) * Potencia) - DEF_Enemiga, luego Elemento.
- * - OverkillManager: Barra roja de Overkill en jefes a 0 HP para recompensas adicionales.
+ * - TerrainManager: Evaluación dinámica de Terrain Skills.
+ * - Charge (deslizar ↓): NO da SP. El siguiente ataque hace +50% de daño y,
+ *   durante el turno enemigo inmediato, recibe -30% de daño.
+ * - FusionManager: sincronización temporal de impactos -> Skill Orbs & Recovery Orbs.
+ * - DamageCalculator: (ATK * (1 + Líder + Terreno + Columna) * Potencia) - DEF, luego elemento.
+ * - OverkillManager: todo enemigo a 0 HP entra en Overkill durante unos instantes.
+ *   El daño en esa ventana genera el doble de botín y llena una barra extra.
+ * - Reparto de botín: el daño al enemigo genera curación y SP que viajan en orbes
+ *   hasta las aliadas; el recurso cuenta cuando el orbe llega.
+ * - Fase enemiga impredecible: los enemigos eligen su zona de ataque en su propio turno.
+ * - Drenaje progresivo: cada golpe suma daño y la barra de vida (o la de
+ *   Overkill) recorre el camino hasta el valor nuevo de forma suave, en el orden
+ *   en el que llegan los ataques. Varios golpes seguidos se acumulan.
+ * - Orbes de botín: aparecen mientras baja la barra, vuelan hasta las aliadas y
+ *   solo al llegar entregan HP y SP.
+ * - Definitivas: muestran un cut-in del personaje antes de ejecutarse y su zona de
+ *   impacto explota aunque la casilla esté vacía.
  */
 
-import { getState, saveState } from './state.js';
+import { getState, saveState } from './state.js?v=2026-12-10c';
 import {
   getCharacterTemplate,
   getElementalMultiplier,
-  getGridCoordinates,
-  ELEMENT_ICONS
-} from './data-characters.js';
-import { calculateUnitStats } from './progression.js';
+  getGridCoordinates
+} from './data-characters.js?v=2026-12-10c';
+import { calculateUnitStats } from './progression.js?v=2026-12-10c';
+import {
+  playAttack,
+  playHit,
+  playAllyHit,
+  playEnemyAttack,
+  playUltimate,
+  playCharge,
+  playHeal,
+  playFusion,
+  playDeath,
+  playVictory,
+  playLootHp,
+  playLootSp
+} from './sfx.js?v=2026-12-10c';
 
 // Parámetros configurables del motor según especificación
 const COMBAT_CONFIG = {
-  chargeSpGain: 10,           // SP ganado al realizar Charge
-  normalAttackSpGain: 3,      // Pequeño SP ganado al conectar ataque normal
-  maxSpCap: 50,               // Tope individual de SP
-  fusionWindowMs: 2500,       // Ventana de sincronización entre ataques consecutivos
-  fusionSkillOrbSp: 6,        // SP que recupera cada Skill Orb generado por Fusion
-  fusionRecoveryOrbPct: 0.12  // % de HP máximo que recupera cada Recovery Orb
+  maxSpCap: 50,                 // Tope de SP por defecto si el personaje no define el suyo
+  normalAttackSpGain: 3,        // Pequeño SP ganado al conectar ataque normal
+  fusionWindowMs: 220,          // Ventana real de sincronización en el instante de impacto
+  fusionSkillOrbSp: 6,          // SP que recupera cada Skill Orb generado por Fusion
+  fusionRecoveryOrbPct: 0.12,   // % de HP máximo que recupera cada Recovery Orb
+  chargeDamageBonus: 0.5,       // +50% de daño en el siguiente ataque tras cargar
+  chargeDamageReduction: 0.3,   // -30% de daño recibido durante el turno enemigo
+  enemyFirstHitDelayMs: 1200,   // Pausa antes del primer golpe enemigo
+  enemyHitDelayMs: 1300,        // Separación entre golpes enemigos (feedback visual)
+  enemyAttackPower: 1.55,       // Potencia base del ataque enemigo
+  enemyAttackWindupMs: 540,     // Tiempo que el enemigo se ve atacar antes del impacto
+  allyStrikeWindupMs: 250,      // Margen extra para ver a la unidad canalizando antes del impacto
+  ultimateCutInMs: 950,         // Tiempo del cut-in del personaje antes de su definitiva
+  spotlightDurationMs: 1150,    // Tiempo que el cartel del atacante permanece visible
+  playerTurnEndDelayMs: 1800,   // Margen tras la última acción antes de cerrar la fase del jugador
+  lootReleaseDelayMs: 900,      // Espera tras cerrar el turno antes de que salgan los materiales
+  lootAfterDeliveryDelayMs: 500, // Respiro tras llegar el último orbe antes de la fase enemiga
+  endTurnSettleDelayMs: 550,    // Respiro tras el último impacto antes de cerrar la fase
+  drainMsPerHp: 5,              // Tiempo que una barra tarda en recorrer 1 punto de vida
+  drainMinMs: 320,              // Duración mínima del drenaje visible de una barra
+  drainMaxMs: 1400,             // Duración máxima del drenaje visible de una barra
+  zoneImpactMs: 760,            // Duración de la explosión de la zona de una definitiva
+  deathAnimMs: 950,             // Duración de la animación de derrota de un combatiente
+  enemyPhaseEndDelayMs: 1200,   // Pausa tras el último enemigo antes de la nueva ronda
+  waveTransitionDelayMs: 1700,  // Pausa al superar una oleada antes de la siguiente
+  waveBannerMs: 2600,           // Duración del cartel de oleada
+  victoryDelayMs: 1800,         // Margen para ver el reparto antes de cerrar la batalla
+  lootHealPerDamage: 0.12,      // HP de botín generado por cada punto de daño a un enemigo
+  lootSpPerDamage: 0.025,       // SP de botín generado por cada punto de daño a un enemigo
+  lootOrbTravelMs: 640,         // Vuelo de cada orbe de botín desde el enemigo hasta la aliada
+  lootOrbStaggerMs: 70,         // Separación entre orbes del mismo impacto
+  lootOrbHpChunk: 30,           // Puntos de daño que genera cada orbe
+  lootOrbMaxPerHit: 6,          // Orbes máximos por impacto
+  overkillLootMultiplier: 2,    // El daño en la barra de Overkill genera el doble de botín
+  overkillWindowMs: 800,        // Tiempo sin daño antes de que el enemigo desaparezca
+  overkillBarPct: 0.35          // Tamaño de la barra de Overkill (35% del HP máximo)
 };
 
 let battleState = null;
+
+/**
+ * Posibles zonas de ataque enemigo sobre el tablero aliado.
+ * El enemigo elige una al azar en SU turno: el jugador no puede saberlo antes.
+ */
+const ENEMY_ATTACK_PATTERNS = [
+  { key: 'REAR', cells: [0, 3, 6], label: 'retaguardia' },
+  { key: 'MIDDLE', cells: [1, 4, 7], label: 'centro' },
+  { key: 'VANGUARD', cells: [2, 5, 8], label: 'vanguardia' },
+  { key: 'CROSS', cells: [1, 3, 4, 5, 7], label: 'cruz central' },
+  { key: 'TOP', cells: [0, 1, 2], label: 'fila superior' },
+  { key: 'CENTER', cells: [3, 4, 5], label: 'fila central' },
+  { key: 'BOTTOM', cells: [6, 7, 8], label: 'fila inferior' }
+];
 
 /**
  * Devuelve las casillas objetivo (0..8) según un patrón de área en 3x3.
@@ -138,6 +207,194 @@ function calculateDamage(effectiveAtk, powerMultiplier, enemyDef, attackerElemen
 }
 
 /**
+ * Suma SP a una unidad sin superar su máximo propio. El sobrante se deshecha.
+ */
+function gainSp(unit, amount) {
+  if (!unit || amount <= 0) return 0;
+  const before = unit.sp;
+  unit.sp = Math.min(unit.maxSp, unit.sp + amount);
+  return unit.sp - before;
+}
+
+/**
+ * Vista previa de daño (ataque normal) de cada aliada viva contra el enemigo marcado.
+ * Devuelve la lista ordenada de mayor a menor daño para avisar al jugador.
+ */
+export function getDamagePreview(battle, enemyId) {
+  if (!battle || !enemyId) return null;
+  const enemy = battle.enemies.find((e) => e.id === enemyId);
+  if (!enemy) return null;
+
+  const rows = battle.allies
+    .filter((ally) => ally.hp > 0)
+    .map((ally) => {
+      const eff = evaluateEffectiveAllyStats(ally, battle.allies, battle.leaderSkill);
+      const { damage, elemMult } = calculateDamage(
+        eff.atk,
+        1.0,
+        enemy.def,
+        ally.element,
+        enemy.element
+      );
+      const finalDamage = ally.chargeBuff
+        ? Math.round(damage * (1 + COMBAT_CONFIG.chargeDamageBonus))
+        : damage;
+      return {
+        charId: ally.charId,
+        name: ally.name,
+        pos: ally.pos,
+        element: ally.element,
+        damage: finalDamage,
+        elemMult,
+        charging: Boolean(ally.chargeBuff)
+      };
+    });
+
+  rows.sort((a, b) => b.damage - a.damage);
+  return rows;
+}
+
+/**
+ * OLEADAS DEL ENCUENTRO
+ * El combate consta de tres oleadas visibles. La primera es de tanteo, la
+ * segunda sube la presión y la tercera incluye al jefe del sector.
+ */
+const WAVE_DEFINITIONS = [
+  {
+    name: 'Avanzada Umbría',
+    enemies: [
+      {
+        name: 'Centinela Umbrío',
+        avatar: '👁️',
+        element: 'Oscuridad',
+        pos: 0,
+        hp: 420,
+        atk: 112,
+        def: 45,
+        patternType: 'VANGUARD'
+      },
+      {
+        name: 'Espectro Glacial',
+        avatar: '👻',
+        element: 'Agua',
+        pos: 5,
+        hp: 400,
+        atk: 118,
+        def: 40,
+        patternType: 'CROSS'
+      }
+    ]
+  },
+  {
+    name: 'Cortejo de Ceniza',
+    enemies: [
+      {
+        name: 'Acólita de Ceniza',
+        avatar: '🔥',
+        element: 'Fuego',
+        pos: 2,
+        hp: 480,
+        atk: 126,
+        def: 52,
+        patternType: 'REAR'
+      },
+      {
+        name: 'Guardián de Musgo',
+        avatar: '🌿',
+        element: 'Planta',
+        pos: 4,
+        hp: 560,
+        atk: 118,
+        def: 64,
+        patternType: 'CENTER'
+      },
+      {
+        name: 'Lobo de Escarcha',
+        avatar: '🐺',
+        element: 'Agua',
+        pos: 7,
+        hp: 460,
+        atk: 132,
+        def: 44,
+        patternType: 'BOTTOM'
+      }
+    ]
+  },
+  {
+    name: 'Trono de Escoria (Jefe)',
+    enemies: [
+      {
+        name: 'Heraldo de Ceniza',
+        avatar: '🔥',
+        element: 'Fuego',
+        pos: 0,
+        hp: 520,
+        atk: 132,
+        def: 50,
+        patternType: 'VANGUARD'
+      },
+      {
+        name: 'Coloso de Ceniza (Jefe)',
+        avatar: '🗿',
+        element: 'Fuego',
+        pos: 1,
+        hp: 1150,
+        atk: 168,
+        def: 88,
+        patternType: 'CROSS',
+        isBoss: true
+      },
+      {
+        name: 'Ecos del Coloso',
+        avatar: '🌑',
+        element: 'Oscuridad',
+        pos: 2,
+        hp: 480,
+        atk: 138,
+        def: 46,
+        patternType: 'TOP'
+      }
+    ]
+  }
+];
+
+/**
+ * Crea un enemigo de oleada con su ventana de Overkill ya preparada.
+ */
+function createEnemy(id, cfg) {
+  return {
+    id,
+    name: cfg.name,
+    avatar: cfg.avatar,
+    element: cfg.element,
+    pos: cfg.pos,
+    hp: cfg.hp,
+    maxHp: cfg.hp,
+    atk: cfg.atk,
+    def: cfg.def,
+    patternType: cfg.patternType,
+    isBoss: Boolean(cfg.isBoss),
+    overkillEnabled: true,
+    overkillProgress: 0,
+    overkillMax: Math.max(120, Math.round(cfg.hp * COMBAT_CONFIG.overkillBarPct)),
+    overkillCompleted: false,
+    overkillTimerId: null,
+    defeated: false,
+    dyingAt: null
+  };
+}
+
+/**
+ * Devuelve los enemigos de una oleada concreta.
+ */
+function buildWaveEnemies(waveIndex) {
+  const wave = WAVE_DEFINITIONS[waveIndex] || WAVE_DEFINITIONS[0];
+  return wave.enemies.map((cfg, index) =>
+    createEnemy(`w${waveIndex + 1}e${index + 1}`, cfg)
+  );
+}
+
+/**
  * Inicializa un encuentro táctico nuevo con las unidades desplegadas del jugador.
  */
 export function startBattle(onUpdateUI, onBattleEnd) {
@@ -152,6 +409,8 @@ export function startBattle(onUpdateUI, onBattleEnd) {
     .map((u) => {
       const tpl = getCharacterTemplate(u.charId);
       const stats = calculateUnitStats(u);
+      // El máximo de SP es exactamente el coste de la definitiva de la unidad.
+      const maxSp = tpl.skillCost || tpl.maxSp || COMBAT_CONFIG.maxSpCap;
       return {
         charId: u.charId,
         name: tpl.name,
@@ -170,98 +429,164 @@ export function startBattle(onUpdateUI, onBattleEnd) {
         baseAtk: stats.atk,
         baseDef: stats.def,
         baseHeal: stats.heal,
-        sp: tpl.initialSp || 10,
-        maxSp: COMBAT_CONFIG.maxSpCap,
+        sp: Math.min(maxSp, tpl.initialSp || 10),
+        maxSp,
         skillCost: tpl.skillCost || 20,
+        chargeBuff: false,   // +50% en el siguiente ataque
+        chargeGuard: false,  // -30% de daño en el turno enemigo inmediato
         actedThisTurn: false
       };
     });
 
-  // Enemigos con patrón estratégico y Overkill en el jefe central (Spec §12 y §14)
-  const enemies = [
-    {
-      id: 'e1',
-      name: 'Centinela Umbrío',
-      avatar: '👁️',
-      element: 'Oscuridad',
-      pos: 0,
-      hp: 420,
-      maxHp: 420,
-      atk: 115,
-      def: 45,
-      patternType: 'VANGUARD',
-      overkillEnabled: false,
-      overkillProgress: 0,
-      overkillMax: 0
-    },
-    {
-      id: 'e2',
-      name: 'Coloso de Ceniza (Jefe)',
-      avatar: '🗿',
-      element: 'Fuego',
-      pos: 4,
-      hp: 680,
-      maxHp: 680,
-      atk: 145,
-      def: 70,
-      patternType: 'REAR',
-      overkillEnabled: true,
-      overkillProgress: 0,
-      overkillMax: 350,
-      overkillCompleted: false
-    },
-    {
-      id: 'e3',
-      name: 'Espectro Glacial',
-      avatar: '👻',
-      element: 'Agua',
-      pos: 7,
-      hp: 400,
-      maxHp: 400,
-      atk: 120,
-      def: 40,
-      patternType: 'CROSS',
-      overkillEnabled: false,
-      overkillProgress: 0,
-      overkillMax: 0
-    }
-  ];
+  const enemies = buildWaveEnemies(0);
 
   battleState = {
     turn: 1,
+    phase: 'player', // 'player' | 'enemy'
     leaderSkill: leaderTpl?.leaderSkill || null,
     allies,
     enemies,
+    waveIndex: 0,
+    totalWaves: WAVE_DEFINITIONS.length,
+    waveBanner: `⚔️ Oleada 1/${WAVE_DEFINITIONS.length}: ${WAVE_DEFINITIONS[0].name}`,
+    clearingWave: false,
+    endingTurn: false,
+    activeGroupTargetId: null,
+    autoEnabled: false,
     selectedAllyPos: null,
+    lockedTargetEnemyId: null,
     previewCells: [],
-    aoeDangerCells: generateEnemyAoeTelegraph(enemies),
-    // Control temporal para Fusion (Spec §9)
-    lastStrikeTimestamp: 0,
-    lastStrikeTargetId: null,
+    // Partículas de botín que caen del enemigo durante los ataques. Se ven sobre
+    // su casilla y solo al terminar el turno del jugador salen hacia las aliadas.
+    lootDrops: [],
+    nextLootSeq: 1,
+    // Identificador de cada impacto, para que la interfaz anime una vez por golpe.
+    nextFxSeq: 1,
+    // Orbes de botín en vuelo: entregan HP y SP a la aliada cuando llegan
+    orbs: [],
+    nextOrbSeq: 1,
+    lootCombo: 0,
+    // Zonas de impacto de las definitivas en curso
+    zoneFx: [],
+    nextZoneSeq: 1,
+    // Números flotantes pendientes de mostrar
+    floaters: [],
+    // Control temporal para Fusion basada en hitTimingMs (Spec §7-9)
+    fusionWindowMs: COMBAT_CONFIG.fusionWindowMs,
+    pendingStrikes: [],
+    // Presentación de combatientes: cartel del atacante y cut-in de definitivas
+    spotlight: null,
+    attackingEnemyId: null,
+    enemyTargetCells: [],
+    cutins: [],
+    nextCutinSeq: 1,
+    lastHitsByEnemy: {},
+    recentEnemyEffects: {},
+    recentAllyEffects: {},
+    activeTimers: new Set(),
+    pendingEndTurn: false,
+    autoRunning: false,
+    finishing: false,
+    nextStrikeSeq: 1,
     fusionCountThisTurn: 0,
     overkillBonusEarned: false,
     logs: [
       `¡Combate iniciado! Líder: ${leaderTpl.name} (${leaderTpl.leaderSkill.desc}).`,
-      'Toca un personaje para atacar, desliza ↑ para Especial, ↓ para Charge o muévelo de casilla.'
+      `🌊 El sector tiene ${WAVE_DEFINITIONS.length} oleadas. La última incluye un jefe.`,
+      'Sin enemigo marcado, cada ataque va al enemigo de la columna más cercana (el de tu fila si hay varios). Marca un enemigo para fijarlo.'
     ],
     onUpdateUI,
     onBattleEnd
   };
 
+  // El cartel inicial de oleada desaparece solo; luego queda el indicador fijo.
+  scheduleBattleTimeout(() => {
+    if (!battleState) return;
+    battleState.waveBanner = null;
+    battleState.onUpdateUI(battleState);
+  }, COMBAT_CONFIG.waveBannerMs);
+
   onUpdateUI(battleState);
 }
 
 /**
- * Genera el aviso AoE enemigo en el tablero aliado según los patrones de los enemigos vivos.
+ * Programa un temporizador ligado a la batalla actual para evitar fugas tras abortar/terminar.
  */
-function generateEnemyAoeTelegraph(enemies) {
-  const living = enemies.filter((e) => e.hp > 0);
-  if (living.length === 0) return [];
-  const lead = living[Math.floor(Math.random() * living.length)];
+function scheduleBattleTimeout(fn, delayMs) {
+  const currentBattle = battleState;
+  if (!currentBattle) return null;
+  const timerId = setTimeout(() => {
+    if (battleState !== currentBattle) return;
+    battleState.activeTimers.delete(timerId);
+    fn();
+  }, delayMs);
+  battleState.activeTimers.add(timerId);
+  return timerId;
+}
 
-  if (lead.patternType === 'VANGUARD') return [2, 5, 8]; // Columna VANGUARD aliada
-  if (lead.patternType === 'REAR') return [0, 3, 6];     // Columna REAR aliada
-  return [1, 3, 4, 5, 7];                                // Cruz central
+function clearAllBattleTimers(state) {
+  if (!state?.activeTimers) return;
+  for (const id of state.activeTimers) {
+    clearTimeout(id);
+  }
+  state.activeTimers.clear();
+}
+
+/**
+ * Encola un número flotante sobre una casilla (aliado 0..8 o enemigo 0..8).
+ */
+function pushFloater(side, pos, text, kind, delayMs = 0) {
+  if (!battleState) return;
+  if (!Array.isArray(battleState.floaters)) battleState.floaters = [];
+  battleState.floaters.push({ side, pos, text, kind, delayMs });
+}
+
+/**
+ * Muestra un cartel con el personaje que actúa (ataque aliado o ataque enemigo).
+ */
+function setSpotlight(side, key, text, avatar, durationMs) {
+  if (!battleState) return;
+  const duration = Math.max(300, durationMs || COMBAT_CONFIG.spotlightDurationMs);
+  battleState.spotlight = {
+    side,
+    key,
+    text,
+    avatar,
+    expiresAt: Date.now() + duration
+  };
+  scheduleBattleTimeout(() => {
+    if (!battleState?.spotlight) return;
+    if (battleState.spotlight.side !== side || battleState.spotlight.key !== key) return;
+    battleState.spotlight = null;
+    battleState.onUpdateUI(battleState);
+  }, duration + 30);
+}
+
+/**
+ * Añade el cut-in de una definitiva: el personaje aparece antes de ejecutar la técnica.
+ */
+function pushUltimateCutIn(ally) {
+  if (!battleState || !ally) return null;
+  const id = battleState.nextCutinSeq++;
+  battleState.cutins.push({
+    id,
+    avatar: ally.avatar,
+    name: ally.name,
+    skillName: ally.skillName,
+    element: ally.element,
+    expiresAt: Date.now() + 5000
+  });
+  scheduleBattleTimeout(() => {
+    if (!battleState) return;
+    battleState.cutins = battleState.cutins.filter((c) => c.expiresAt > Date.now());
+    battleState.onUpdateUI(battleState);
+  }, 5050);
+  return id;
+}
+
+function removeCutIn(id) {
+  if (!battleState || id === null || id === undefined) return;
+  battleState.cutins = battleState.cutins.filter((c) => c.id !== id);
 }
 
 /**
@@ -275,60 +600,353 @@ export function setSkillPreview(pattern) {
 
 /**
  * FusionManager (Spec §9):
- * Detecta si dos ataques consecutivos impactan al mismo objetivo dentro de la ventana temporal.
+ * Detecta si los impactos de dos personajes distintos aterrizan sobre el mismo enemigo
+ * dentro de la ventana temporal real de sincronización (fusionWindowMs).
  */
-function checkAndTriggerFusion(attackerName, targetEnemy) {
+function checkAndTriggerFusion(ally, targetEnemy, strikeId) {
   const now = Date.now();
-  const timeDelta = now - battleState.lastStrikeTimestamp;
+  const prevHit = battleState.lastHitsByEnemy[targetEnemy.id];
+  let triggered = false;
 
   if (
-    battleState.lastStrikeTargetId === targetEnemy.id &&
-    timeDelta <= COMBAT_CONFIG.fusionWindowMs
+    prevHit &&
+    prevHit.attackerCharId !== ally.charId &&
+    now - prevHit.timestamp <= COMBAT_CONFIG.fusionWindowMs
   ) {
+    triggered = true;
     battleState.fusionCountThisTurn += 1;
+    const syncDelta = now - prevHit.timestamp;
 
     // Genera Skill Orbs (+SP al escuadrón) y Recovery Orbs (+HP al escuadrón)
     for (const member of battleState.allies) {
       if (member.hp > 0) {
-        member.sp = Math.min(member.maxSp, member.sp + COMBAT_CONFIG.fusionSkillOrbSp);
+        const spGained = gainSp(member, COMBAT_CONFIG.fusionSkillOrbSp);
         const healOrb = Math.round(member.maxHp * COMBAT_CONFIG.fusionRecoveryOrbPct);
-        member.hp = Math.min(member.maxHp, member.hp + healOrb);
+        const hpGained = Math.min(healOrb, member.maxHp - member.hp);
+        member.hp += hpGained;
+        if (hpGained > 0) pushFloater('ally', member.pos, `+${hpGained}`, 'heal');
+        if (spGained > 0) pushFloater('ally', member.pos, `+${spGained} SP`, 'sp', 90);
       }
     }
+    playFusion();
 
     battleState.logs.unshift(
-      `💠 ¡FUSION x${battleState.fusionCountThisTurn}! ${attackerName} sincronizó impacto sobre ${targetEnemy.name}: +${COMBAT_CONFIG.fusionSkillOrbSp} SP y Orbes de Curación al equipo.`
+      `💠 ¡FUSION x${battleState.fusionCountThisTurn}! ${ally.name} sincronizó impacto (${syncDelta}ms) sobre ${targetEnemy.name}: +${COMBAT_CONFIG.fusionSkillOrbSp} SP máx. y Orbes de Curación.`
     );
   }
 
-  battleState.lastStrikeTimestamp = now;
-  battleState.lastStrikeTargetId = targetEnemy.id;
+  battleState.lastHitsByEnemy[targetEnemy.id] = {
+    strikeId,
+    attackerCharId: ally.charId,
+    timestamp: now
+  };
+
+  return triggered;
+}
+
+/**
+ * Duración visible que tarda una barra en recorrer un cambio de valor.
+ * La usa el motor y también la interfaz, para que la barra y los orbes vayan a la par.
+ */
+export function drainDurationMsFor(delta) {
+  const amount = Math.abs(delta);
+  if (amount <= 0.5) return 0;
+  return Math.min(
+    COMBAT_CONFIG.drainMaxMs,
+    Math.max(COMBAT_CONFIG.drainMinMs, amount * COMBAT_CONFIG.drainMsPerHp)
+  );
+}
+
+/**
+ * Lanza un orbe de botín desde el enemigo hacia una aliada viva.
+ * El recurso se aplica solo cuando el orbe llega (deliverLootOrb).
+ */
+function pushLootOrb(enemyId, fromPos, kind, amount, startAt, living) {
+  if (!battleState || amount <= 0 || !living || !living.length) return;
+  const eligible = living.filter((ally) =>
+    kind === 'heal' ? ally.hp < ally.maxHp : ally.sp < ally.maxSp
+  );
+  const pool = eligible.length ? eligible : living;
+  const target = pool[Math.floor(Math.random() * pool.length)];
+  const id = battleState.nextOrbSeq++;
+  const arriveAt = startAt + COMBAT_CONFIG.lootOrbTravelMs;
+  battleState.orbs.push({
+    id,
+    enemyId,
+    fromPos,
+    toCharId: target.charId,
+    kind,
+    amount,
+    startAt,
+    arriveAt
+  });
+  scheduleBattleTimeout(() => deliverLootOrb(id), Math.max(0, arriveAt - Date.now()));
+}
+
+/**
+ * Acumula las partículas de HP y SP que caen del enemigo al recibir daño.
+ * No entregan nada todavía: quedan visibles sobre su casilla hasta que termina
+ * el turno del jugador, y es entonces cuando viajan hasta las aliadas.
+ */
+function queueLootDrops(enemy, heal, sp, particleCount) {
+  if (!battleState || !enemy || enemy.defeated) return;
+  const totalHeal = Math.round(heal);
+  const totalSp = Math.round(sp);
+  if (totalHeal <= 0 && totalSp <= 0) return;
+
+  const count = Math.max(1, Math.min(COMBAT_CONFIG.lootOrbMaxPerHit, particleCount || 1));
+  const healShares = splitRandom(totalHeal, count);
+  const spShares = splitRandom(totalSp, count);
+  const now = Date.now();
+
+  for (let i = 0; i < count; i++) {
+    if (healShares[i] > 0) {
+      battleState.lootDrops.push({
+        id: battleState.nextLootSeq++,
+        enemyId: enemy.id,
+        fromPos: enemy.pos,
+        kind: 'heal',
+        amount: healShares[i],
+        // Posición aleatoria dentro de la casilla del enemigo.
+        x: 10 + Math.random() * 74,
+        y: 32 + Math.random() * 52,
+        createdAt: now
+      });
+    }
+    if (spShares[i] > 0) {
+      battleState.lootDrops.push({
+        id: battleState.nextLootSeq++,
+        enemyId: enemy.id,
+        fromPos: enemy.pos,
+        kind: 'sp',
+        amount: spShares[i],
+        x: 10 + Math.random() * 74,
+        y: 32 + Math.random() * 52,
+        createdAt: now
+      });
+    }
+  }
+
+  battleState.onUpdateUI(battleState);
+}
+
+/**
+ * Suelta todas las partículas acumuladas: cada una vuela hacia una aliada viva
+ * elegida al azar. Solo al llegar entrega su HP o su SP (deliverLootOrb).
+ */
+function releasePendingLoot() {
+  if (!battleState) return 0;
+  const drops = Array.isArray(battleState.lootDrops) ? battleState.lootDrops.slice() : [];
+  battleState.lootDrops = [];
+  if (!drops.length) return 0;
+
+  const living = battleState.allies.filter((a) => a.hp > 0);
+  if (!living.length) {
+    battleState.onUpdateUI(battleState);
+    return 0;
+  }
+
+  // Separación corta entre partículas para que se vea una lluvia continua.
+  const spacing = Math.max(45, Math.min(COMBAT_CONFIG.lootOrbStaggerMs, Math.round(1500 / drops.length)));
+  const now = Date.now();
+  battleState.lootCombo = 0;
+
+  drops.forEach((drop, i) => {
+    pushLootOrb(drop.enemyId, drop.fromPos, drop.kind, drop.amount, now + i * spacing, living);
+  });
+
+  battleState.onUpdateUI(battleState);
+  return drops.length;
+}
+
+/**
+ * Espera a que todas las partículas en vuelo hayan llegado. La fase enemiga y el
+ * cambio de oleada no empiezan hasta que esto ocurre.
+ */
+function waitForLootDelivery(onDone, minDelayMs = 0) {
+  const started = Date.now();
+  const poll = () => {
+    if (!battleState) return;
+    const pending = Array.isArray(battleState.orbs) ? battleState.orbs.length : 0;
+    const elapsed = Date.now() - started;
+    if ((pending === 0 && elapsed >= minDelayMs) || elapsed > 9000) {
+      onDone();
+      return;
+    }
+    scheduleBattleTimeout(poll, 80);
+  };
+  scheduleBattleTimeout(poll, 80);
+}
+
+/**
+ * Entrega el botín de un orbe a la aliada destino. Antes de este punto el
+ * recurso no cuenta: el aliado lo recibe al llegar la partícula.
+ */
+function deliverLootOrb(orbId) {
+  if (!battleState) return;
+  const index = battleState.orbs.findIndex((o) => o.id === orbId);
+  if (index < 0) return;
+  const [orb] = battleState.orbs.splice(index, 1);
+  const ally = battleState.allies.find((a) => a.charId === orb.toCharId && a.hp > 0);
+  if (!ally) return;
+
+  // Sonido satisfactorio por cada partícula que llega, con tono ascendente.
+  battleState.lootCombo = (battleState.lootCombo || 0) + 1;
+  if (orb.kind === 'heal') {
+    const applied = Math.min(Math.round(orb.amount), ally.maxHp - ally.hp);
+    if (applied > 0) {
+      ally.hp += applied;
+      pushFloater('ally', ally.pos, `+${applied} HP`, 'heal');
+    }
+    playLootHp(battleState.lootCombo);
+  } else {
+    const gained = gainSp(ally, Math.round(orb.amount));
+    if (gained > 0) pushFloater('ally', ally.pos, `+${gained} SP`, 'sp');
+    playLootSp(battleState.lootCombo);
+  }
+
+  battleState.onUpdateUI(battleState);
+}
+
+/**
+ * Registra la explosión de la zona de impacto de una definitiva.
+ * Se muestra aunque no haya nadie en esas casillas.
+ */
+function pushZoneImpact(cells, element) {
+  if (!battleState || !cells || cells.length === 0) return;
+  const id = battleState.nextZoneSeq++;
+  const duration = COMBAT_CONFIG.zoneImpactMs;
+  battleState.zoneFx.push({
+    id,
+    cells: cells.slice(),
+    element,
+    expiresAt: Date.now() + duration
+  });
+  scheduleBattleTimeout(() => {
+    if (!battleState) return;
+    battleState.zoneFx = battleState.zoneFx.filter((z) => z.expiresAt > Date.now());
+    battleState.onUpdateUI(battleState);
+  }, duration + 40);
+}
+
+/**
+ * Cierra la ventana de Overkill de un enemigo: desaparece y se comprueba la victoria.
+ */
+function finalizeEnemyDeath(enemy) {
+  if (!battleState || enemy.defeated) return;
+  enemy.defeated = true;
+  // La animación de derrota mantiene la casilla visible unos instantes.
+  enemy.dyingAt = Date.now();
+  if (enemy.overkillTimerId) {
+    clearTimeout(enemy.overkillTimerId);
+    battleState.activeTimers.delete(enemy.overkillTimerId);
+    enemy.overkillTimerId = null;
+  }
+  playDeath();
+  battleState.logs.unshift(`☠️ ${enemy.name} desaparece tras el Overkill.`);
+  battleState.onUpdateUI(battleState);
+  scheduleBattleTimeout(() => {
+    if (battleState) battleState.onUpdateUI(battleState);
+  }, COMBAT_CONFIG.deathAnimMs + 60);
+  checkWaveStatus();
+}
+
+/**
+ * Reinicia el reloj de Overkill: si el enemigo no recibe daño en unos instantes, muere.
+ */
+function scheduleOverkillDeath(enemy) {
+  if (!battleState || enemy.defeated) return;
+  if (enemy.overkillTimerId) {
+    clearTimeout(enemy.overkillTimerId);
+    battleState.activeTimers.delete(enemy.overkillTimerId);
+  }
+  enemy.overkillTimerId = scheduleBattleTimeout(() => {
+    if (!battleState || enemy.defeated || enemy.hp > 0) return;
+    // Si hay un golpe aliado en camino, la ventana espera a que aterrice.
+    if (battleState.pendingStrikes.length > 0) {
+      scheduleOverkillDeath(enemy);
+      return;
+    }
+    finalizeEnemyDeath(enemy);
+  }, COMBAT_CONFIG.overkillWindowMs);
+}
+
+/**
+ * Reparte un total entero en partes aleatorias que suman exactamente el total.
+ */
+function splitRandom(total, count) {
+  const shares = new Array(count).fill(0);
+  const safeTotal = Math.max(0, Math.round(total));
+  if (count <= 0 || safeTotal === 0) return shares;
+  for (let i = 0; i < safeTotal; i++) {
+    shares[Math.floor(Math.random() * count)] += 1;
+  }
+  return shares;
 }
 
 /**
  * OverkillManager (Spec §14):
- * Aplica daño a un enemigo; si ya está en 0 HP y admite Overkill, llena su barra roja.
+ * Aplica daño a un enemigo. Al llegar a 0 HP entra en Overkill: sigue visible unos
+ * instantes, acepta impactos y cada golpe genera botín extra. Si deja de recibir
+ * daño durante la ventana, desaparece.
+ * El daño se anota de golpe, pero la barra lo recorre de forma progresiva y los
+ * orbes de botín salen repartidos mientras la barra baja (o la de Overkill sube).
  */
 function applyDamageToEnemy(attacker, enemy, damage, elemMult, actionLabel) {
-  const effTag = elemMult > 1 ? ' ¡EFICAZ!' : elemMult < 1 ? ' (Resistido)' : '';
+  if (!battleState || enemy.defeated || damage <= 0) return;
+  const cfg = COMBAT_CONFIG;
+  const effTag = elemMult > 1 ? ' (¡Eficaz!)' : elemMult < 1 ? ' (Resistido)' : '';
+  const wasOverkill = enemy.hp <= 0;
 
-  if (enemy.hp > 0) {
-    const excessDamage = Math.max(0, damage - enemy.hp);
-    enemy.hp = Math.max(0, enemy.hp - damage);
-    battleState.logs.unshift(
-      `${actionLabel} ${attacker.name} golpea a ${enemy.name} por ${damage}${effTag}.`
-    );
+  let hpDamage = 0;
+  let overkillDamage = 0;
 
-    if (enemy.hp === 0 && enemy.overkillEnabled && excessDamage > 0) {
-      addOverkillProgress(enemy, excessDamage);
-    }
-  } else if (enemy.overkillEnabled && !enemy.overkillCompleted) {
-    // El enemigo sigue aceptando impactos durante la ventana de Overkill
-    addOverkillProgress(enemy, damage);
+  if (!wasOverkill) {
+    hpDamage = Math.min(damage, enemy.hp);
+    overkillDamage = Math.max(0, damage - enemy.hp);
+    enemy.hp = Math.max(0, enemy.hp - hpDamage);
+  } else {
+    overkillDamage = damage;
   }
+
+  battleState.logs.unshift(
+    `${actionLabel} ${attacker.name} golpea a ${enemy.name} por ${damage}${effTag}.`
+  );
+
+  if (!wasOverkill && enemy.hp === 0) {
+    enemy.overkillProgress = 0;
+    enemy.overkillCompleted = false;
+    battleState.logs.unshift(
+      `💀 ${enemy.name} entra en zona de Overkill: sigue golpeándolo para generar más botín.`
+    );
+  }
+
+  // El botín de Overkill no puede pasar de lo que cabe en su barra: se cuenta
+  // solo el daño que aún llena la barra antes de completarla.
+  const lootableOverkillDamage = enemy.overkillCompleted
+    ? 0
+    : Math.min(overkillDamage, Math.max(0, enemy.overkillMax - enemy.overkillProgress));
+
+  if (overkillDamage > 0) addOverkillProgress(enemy, overkillDamage);
+
+  // Partículas de botín: el daño de Overkill vale el doble de recursos.
+  // Caen del enemigo y esperan al final del turno para viajar a las aliadas.
+  const totalDamage = hpDamage + lootableOverkillDamage;
+  if (totalDamage > 0) {
+    const heal =
+      hpDamage * cfg.lootHealPerDamage +
+      lootableOverkillDamage * cfg.lootHealPerDamage * cfg.overkillLootMultiplier;
+    const sp =
+      hpDamage * cfg.lootSpPerDamage +
+      lootableOverkillDamage * cfg.lootSpPerDamage * cfg.overkillLootMultiplier;
+    queueLootDrops(enemy, heal, sp, Math.ceil(totalDamage / cfg.lootOrbHpChunk));
+  }
+
+  if (enemy.hp <= 0) scheduleOverkillDeath(enemy);
 }
 
 function addOverkillProgress(enemy, amount) {
+  if (!battleState || enemy.defeated || amount <= 0) return;
   enemy.overkillProgress = Math.min(enemy.overkillMax, enemy.overkillProgress + amount);
   battleState.logs.unshift(
     `🔥 ¡OVERKILL! +${amount} en ${enemy.name} (${enemy.overkillProgress}/${enemy.overkillMax}).`
@@ -337,7 +955,7 @@ function addOverkillProgress(enemy, amount) {
     enemy.overkillCompleted = true;
     battleState.overkillBonusEarned = true;
     battleState.logs.unshift(
-      `🏆 ¡BARRA DE OVERKILL COMPLETADA en ${enemy.name}! Recompensa extra asegurada.`
+      `🏆 ¡BARRA DE OVERKILL COMPLETADA en ${enemy.name}! Ya no se puede obtener más botín de él.`
     );
   }
 }
@@ -346,162 +964,418 @@ function addOverkillProgress(enemy, amount) {
  * Devuelve enemigos válidos para recibir impacto (incluye enemigos a 0 HP en estado Overkill).
  */
 function getTargetableEnemies() {
-  return battleState.enemies.filter(
-    (e) => e.hp > 0 || (e.overkillEnabled && !e.overkillCompleted)
-  );
+  return battleState.enemies.filter((e) => !e.defeated);
 }
 
 /**
- * Selecciona objetivos de ataque normal según fila y patrón del personaje.
+ * Selecciona o desmarca un enemigo como objetivo fijado para los ataques normales.
  */
-function resolveNormalTargets(ally, targetableEnemies) {
-  const allyRow = Math.floor(ally.pos / 3);
-  const sameRow = targetableEnemies
-    .filter((e) => Math.floor(e.pos / 3) === allyRow)
-    .sort((a, b) => a.pos - b.pos);
+export function toggleEnemyTargetLock(enemyId) {
+  if (!battleState || battleState.pendingEndTurn || battleState.autoRunning) return;
+  if (battleState.phase !== 'player') return;
+  const enemy = getTargetableEnemies().find((e) => e.id === enemyId);
+  if (!enemy) return;
 
-  if (ally.basicPattern === 'row' && sameRow.length > 0) return sameRow;
-  if (ally.basicPattern === 'backstab') {
-    const sortedBack = [...targetableEnemies].sort((a, b) => (b.pos % 3) - (a.pos % 3));
-    return sortedBack.length ? [sortedBack[0]] : [];
+  battleState.lockedTargetEnemyId =
+    battleState.lockedTargetEnemyId === enemyId ? null : enemyId;
+  battleState.onUpdateUI(battleState);
+}
+
+/**
+ * Mueve una unidad aliada a otra casilla o la intercambia con otra unidad (arrastrar y soltar).
+ */
+export function moveOrSwapAlly(fromPos, toPos) {
+  if (!battleState || battleState.pendingEndTurn || battleState.autoRunning) return;
+  if (battleState.phase !== 'player') return;
+  if (fromPos === toPos || toPos < 0 || toPos > 8) return;
+
+  const movingUnit = battleState.allies.find((a) => a.pos === fromPos && a.hp > 0);
+  if (!movingUnit) return;
+
+  const targetUnit = battleState.allies.find((a) => a.pos === toPos && a.hp > 0);
+  if (targetUnit) {
+    targetUnit.pos = fromPos;
+    movingUnit.pos = toPos;
+    battleState.logs.unshift(`🔄 ${movingUnit.name} y ${targetUnit.name} intercambian posiciones.`);
+  } else {
+    movingUnit.pos = toPos;
+    const coords = getGridCoordinates(toPos);
+    battleState.logs.unshift(
+      `🧭 ${movingUnit.name} se mueve a ${coords.colName}-${coords.rowName}.`
+    );
   }
-  if (sameRow.length > 0) return [sameRow[0]];
-  return targetableEnemies.length ? [targetableEnemies[0]] : [];
+
+  battleState.selectedAllyPos = null;
+  battleState.onUpdateUI(battleState);
+}
+
+/**
+ * Prioridad de objetivos de ataque normal (sin enemigo marcado):
+ * 1. Enemigo de la columna más cercana al jugador (la de menor índice con enemigos vivos).
+ * 2. Si hay varios en esa columna, el que coincide con la fila del atacante.
+ * 3. Si no hay nadie en esa fila, el que tenga menos HP.
+ * El primer atacante del grupo fija el objetivo y todos los golpes consecutivos
+ * del mismo grupo lo atacan a él.
+ */
+function pickPriorityTarget(ally, targetableEnemies) {
+  if (!targetableEnemies.length) return null;
+  const allyRow = Math.floor(ally.pos / 3);
+  const nearestCol = Math.min(...targetableEnemies.map((e) => e.pos % 3));
+  const nearest = targetableEnemies.filter((e) => e.pos % 3 === nearestCol);
+  const sameRow = nearest.find((e) => Math.floor(e.pos / 3) === allyRow);
+  if (sameRow) return sameRow;
+  return nearest.reduce((best, e) => (best.hp <= e.hp ? best : e), nearest[0]);
+}
+
+function resolveNormalTargets(ally, targetableEnemies) {
+  if (battleState?.lockedTargetEnemyId) {
+    const locked = targetableEnemies.find((e) => e.id === battleState.lockedTargetEnemyId);
+    if (locked) return [locked];
+    battleState.lockedTargetEnemyId = null;
+  }
+
+  // Ataques consecutivos comparten el objetivo fijado al empezar el golpe.
+  if (battleState?.activeGroupTargetId) {
+    const shared = targetableEnemies.find((e) => e.id === battleState.activeGroupTargetId);
+    if (shared) return [shared];
+    battleState.activeGroupTargetId = null;
+  }
+
+  const target = pickPriorityTarget(ally, targetableEnemies);
+  if (!target) return [];
+  if (battleState) battleState.activeGroupTargetId = target.id;
+  return [target];
+}
+
+function checkAutoEndPlayerTurn() {
+  if (!battleState || battleState.autoRunning || battleState.pendingEndTurn) return;
+  const livingAllies = battleState.allies.filter((a) => a.hp > 0);
+  if (livingAllies.length === 0 || !livingAllies.every((a) => a.actedThisTurn)) return;
+
+  battleState.pendingEndTurn = true;
+  if (battleState.pendingStrikes.length === 0) {
+    scheduleBattleTimeout(() => {
+      if (battleState && battleState.phase === 'player') executeEndTurn();
+    }, COMBAT_CONFIG.playerTurnEndDelayMs);
+  }
+}
+
+/**
+ * Cada golpe aterriza en su propio instante (hitTimingMs). Los ataques no se
+ * esperan entre sí: se resuelven en el orden en el que llegan y el daño de todos
+ * sigue sumando sobre la misma barra de vida del enemigo.
+ */
+function scheduleStrikeResolution(strike) {
+  if (!battleState || !strike) return;
+  const waitMs = Math.max(0, strike.impactTime - Date.now());
+  scheduleBattleTimeout(() => resolveStrike(strike.id), waitMs);
+}
+
+/**
+ * Resuelve un golpe cuando llega su instante de impacto.
+ */
+function resolveStrike(strikeId) {
+  if (!battleState) return;
+  const index = battleState.pendingStrikes.findIndex((s) => s.id === strikeId);
+  if (index < 0) return;
+  const [strike] = battleState.pendingStrikes.splice(index, 1);
+  if (!battleState) return;
+
+  let anyDamage = false;
+  const ally = strike.ally;
+
+  if (ally) {
+    if (strike.cutinId !== null && strike.cutinId !== undefined) removeCutIn(strike.cutinId);
+
+    // La zona de impacto de la definitiva explota aunque haya casillas vacías.
+    if (strike.zoneCells && strike.zoneCells.length > 0) {
+      pushZoneImpact(strike.zoneCells, ally.element);
+    }
+
+    const targets = strike.resolveTargetsFn(getTargetableEnemies());
+    const powerMultiplier =
+      typeof strike.powerOrFn === 'function' ? strike.powerOrFn(targets) : strike.powerOrFn;
+    const chargeMultiplier = strike.chargeWasActive
+      ? 1 + COMBAT_CONFIG.chargeDamageBonus
+      : 1;
+
+    for (const target of targets) {
+      const { damage: baseDamage, elemMult } = calculateDamage(
+        strike.effStats.atk,
+        powerMultiplier,
+        target.def,
+        ally.element,
+        target.element
+      );
+      const damage = Math.round(baseDamage * chargeMultiplier);
+      const label = strike.chargeWasActive
+        ? `${strike.actionLabel} [Carga +50%]`
+        : strike.actionLabel;
+      applyDamageToEnemy(ally, target, damage, elemMult, label);
+      anyDamage = true;
+      const fused = checkAndTriggerFusion(ally, target, strike.id);
+      battleState.recentEnemyEffects[target.id] = {
+        damage,
+        fused,
+        eff: elemMult > 1,
+        seq: battleState.nextFxSeq++,
+        expiresAt: Date.now() + 950
+      };
+      pushFloater(
+        'enemy',
+        target.pos,
+        fused ? `-${damage} 💠` : `-${damage}`,
+        fused ? 'fusion' : 'damage'
+      );
+    }
+
+    if (strike.chargeWasActive && targets.length > 0) {
+      ally.chargeBuff = false;
+      ally.chargeGuard = false;
+      battleState.logs.unshift(
+        `🔋 ${ally.name} libera la carga acumulada: +${Math.round(
+          COMBAT_CONFIG.chargeDamageBonus * 100
+        )}% de daño aplicado.`
+      );
+    }
+
+    if (strike.onLandedFn) strike.onLandedFn(targets);
+    if (!battleState) return;
+
+    checkWaveStatus();
+    if (!battleState) return;
+  }
+
+  if (anyDamage) playHit();
+
+  if (
+    battleState.lockedTargetEnemyId &&
+    !getTargetableEnemies().some((e) => e.id === battleState.lockedTargetEnemyId)
+  ) {
+    battleState.lockedTargetEnemyId = null;
+  }
+
+  if (battleState.pendingEndTurn && battleState.pendingStrikes.length === 0) {
+    battleState.onUpdateUI(battleState);
+    // Pequeño margen para que se vea el último impacto antes de cerrar la fase.
+    scheduleBattleTimeout(() => {
+      if (battleState && battleState.phase === 'player') executeEndTurn();
+    }, COMBAT_CONFIG.endTurnSettleDelayMs);
+  } else {
+    battleState.onUpdateUI(battleState);
+  }
+}
+
+/**
+ * Programa un ataque aliado. Cada golpe aterriza por su cuenta cuando pasa su
+ * tiempo de canalización: no espera a los demás salvo para las definitivas.
+ */
+function scheduleAllyStrike(ally, effStats, resolveTargetsFn, powerOrFn, actionLabel, onLandedFn, options = {}) {
+  if (!battleState || !ally) return;
+  const extraWindupMs = options.extraWindupMs || 0;
+  const delay = Math.max(
+    0,
+    (ally.hitTimingMs || 600) + COMBAT_CONFIG.allyStrikeWindupMs + extraWindupMs
+  );
+  const strikeId = battleState.nextStrikeSeq++;
+  const strikeEntry = {
+    id: strikeId,
+    attackerCharId: ally.charId,
+    attackerName: ally.name,
+    avatar: ally.avatar,
+    element: ally.element,
+    actionLabel,
+    isUltimate: Boolean(options.isUltimate),
+    cutinId: options.cutinId ?? null,
+    impactTime: Date.now() + delay,
+    hitTimingMs: delay,
+    ally,
+    effStats,
+    resolveTargetsFn,
+    powerOrFn,
+    onLandedFn,
+    zoneCells: options.zoneCells || null,
+    chargeWasActive: Boolean(ally.chargeBuff)
+  };
+
+  ally.actedThisTurn = true;
+  battleState.selectedAllyPos = null;
+  battleState.previewCells = [];
+  battleState.pendingStrikes.push(strikeEntry);
+
+  // Un enemigo en Overkill espera a este nuevo golpe: extender la ventana solo
+  // sirve si el jugador encadena el ataque de inmediato.
+  for (const enemy of battleState.enemies) {
+    if (enemy.hp <= 0 && !enemy.defeated) scheduleOverkillDeath(enemy);
+  }
+
+  setSpotlight('ally', ally.charId, `${actionLabel} ${ally.name}`, ally.avatar, delay + 250);
+  checkAutoEndPlayerTurn();
+  scheduleStrikeResolution(strikeEntry);
+  battleState.onUpdateUI(battleState);
 }
 
 /**
  * ACCIÓN 1 (TOCAR PERSONAJE): Ejecuta el ataque normal individualizado (Spec §5 y §7).
  */
-export function performAllyNormalAttack(charId) {
-  if (!battleState) return;
+export function performAllyNormalAttack(charId, fromAuto = false) {
+  if (!battleState || battleState.pendingEndTurn || battleState.phase !== 'player') return;
+  if (!fromAuto && battleState.autoRunning) return;
+
   const ally = battleState.allies.find((a) => a.charId === charId && a.hp > 0);
   if (!ally || ally.actedThisTurn) return;
 
   const targetable = getTargetableEnemies();
   if (targetable.length === 0) return;
 
+  playAttack();
   const effStats = evaluateEffectiveAllyStats(ally, battleState.allies, battleState.leaderSkill);
-  const targets = resolveNormalTargets(ally, targetable);
-  const splitFactor = targets.length > 1 ? 0.78 : 1.0;
 
-  for (const target of targets) {
-    const { damage, elemMult } = calculateDamage(
-      effStats.atk,
-      splitFactor,
-      target.def,
-      ally.element,
-      target.element
-    );
-    applyDamageToEnemy(ally, target, damage, elemMult, '⚔️');
-    checkAndTriggerFusion(ally.name, target);
-  }
-
-  ally.sp = Math.min(ally.maxSp, ally.sp + COMBAT_CONFIG.normalAttackSpGain);
-  ally.actedThisTurn = true;
-  battleState.selectedAllyPos = null;
-
-  checkVictoryCondition();
-  if (battleState) battleState.onUpdateUI(battleState);
+  scheduleAllyStrike(
+    ally,
+    effStats,
+    (currentTargetable) => resolveNormalTargets(ally, currentTargetable),
+    (targets) => (targets.length > 1 ? 0.78 : 1.0),
+    '⚔️',
+    (targets) => {
+      if (targets.length > 0) {
+        gainSp(ally, COMBAT_CONFIG.normalAttackSpGain);
+      }
+    }
+  );
 }
 
 /**
  * ACCIÓN 2 (DESLIZAR HACIA ARRIBA): Ejecuta la Habilidad Especial gastando SP (Spec §5, §6 y §8).
+ * El personaje aparece en pantalla (cut-in) antes de realizar la definitiva.
  */
-export function triggerAllyUltimate(charId) {
-  if (!battleState) return;
+export function triggerAllyUltimate(charId, fromAuto = false) {
+  if (!battleState || battleState.pendingEndTurn || battleState.phase !== 'player') return;
+  if (!fromAuto && battleState.autoRunning) return;
+
   const ally = battleState.allies.find((a) => a.charId === charId && a.hp > 0);
   if (!ally || ally.actedThisTurn || ally.sp < ally.skillCost) return;
 
   ally.sp -= ally.skillCost;
-  ally.actedThisTurn = true;
-  battleState.previewCells = [];
-  battleState.selectedAllyPos = null;
-
   const effStats = evaluateEffectiveAllyStats(ally, battleState.allies, battleState.leaderSkill);
+  const cutinId = pushUltimateCutIn(ally);
+  playUltimate();
 
   if (ally.skillPattern === 'heal_allies') {
-    const healAmt = Math.round(effStats.heal * ally.skillPower);
-    for (const member of battleState.allies) {
-      if (member.hp > 0) {
-        member.hp = Math.min(member.maxHp, member.hp + healAmt);
-      }
-    }
-    battleState.logs.unshift(
-      `✨ [${ally.skillName}] ${ally.name} cura +${healAmt} HP a todo el escuadrón (Coste: ${ally.skillCost} SP).`
-    );
-  } else {
-    const targetCells = getPatternCells(ally.skillPattern);
-    const targetable = getTargetableEnemies();
-    let hits = 0;
-
-    for (const cell of targetCells) {
-      const enemy = targetable.find((e) => e.pos === cell);
-      if (enemy) {
-        const { damage, elemMult } = calculateDamage(
-          effStats.atk,
-          ally.skillPower,
-          enemy.def,
-          ally.element,
-          enemy.element
+    scheduleAllyStrike(
+      ally,
+      effStats,
+      () => [],
+      0,
+      `✨ [${ally.skillName}]`,
+      () => {
+        if (!battleState) return;
+        const healAmt = Math.round(effStats.heal * ally.skillPower);
+        for (const member of battleState.allies) {
+          if (member.hp > 0) {
+            const applied = Math.min(healAmt, member.maxHp - member.hp);
+            if (applied > 0) {
+              member.hp += applied;
+              pushFloater('ally', member.pos, `+${applied} HP`, 'heal');
+              battleState.recentAllyEffects[member.charId] = {
+                damage: 0,
+                heal: applied,
+                seq: battleState.nextFxSeq++,
+                expiresAt: Date.now() + 900
+              };
+            }
+          }
+        }
+        playHeal();
+        battleState.logs.unshift(
+          `✨ [${ally.skillName}] ${ally.name} cura +${healAmt} HP a todo el escuadrón (Coste: ${ally.skillCost} SP).`
         );
-        applyDamageToEnemy(ally, enemy, damage, elemMult, `🌟 [${ally.skillName}]`);
-        checkAndTriggerFusion(ally.name, enemy);
-        hits += 1;
-      }
-    }
-    if (hits === 0) {
-      battleState.logs.unshift(
-        `🌟 [${ally.skillName}] ${ally.name} lanzó su técnica, pero no había objetivos en el área.`
-      );
-    }
+      },
+      { extraWindupMs: COMBAT_CONFIG.ultimateCutInMs, isUltimate: true, cutinId }
+    );
+    return;
   }
 
-  checkVictoryCondition();
-  if (battleState) battleState.onUpdateUI(battleState);
+  const targetCells = getPatternCells(ally.skillPattern);
+  scheduleAllyStrike(
+    ally,
+    effStats,
+    (currentTargetable) =>
+      targetCells
+        .map((cell) => currentTargetable.find((e) => e.pos === cell))
+        .filter(Boolean),
+    ally.skillPower,
+    `🌟 [${ally.skillName}]`,
+    (targets) => {
+      if (targets.length === 0) {
+        battleState.logs.unshift(
+          `🌟 [${ally.skillName}] ${ally.name} lanzó su técnica, pero no había objetivos en el área.`
+        );
+      }
+    },
+    {
+      extraWindupMs: COMBAT_CONFIG.ultimateCutInMs,
+      isUltimate: true,
+      cutinId,
+      zoneCells: targetCells
+    }
+  );
 }
 
 /**
- * ACCIÓN 3 (DESLIZAR HACIA ABAJO): Ejecuta Charge para acumular SP individual (Spec §5 y §6).
+ * ACCIÓN 3 (DESLIZAR HACIA ABAJO): Charge.
+ * NO otorga SP: prepara +50% de daño en el siguiente ataque y -30% de daño recibido
+ * durante el turno enemigo inmediato.
  */
-export function performAllyCharge(charId) {
-  if (!battleState) return;
+export function performAllyCharge(charId, fromAuto = false) {
+  if (!battleState || battleState.pendingEndTurn) return;
+  if (!fromAuto && battleState.autoRunning) return;
+  if (battleState.phase !== 'player') return;
+
   const ally = battleState.allies.find((a) => a.charId === charId && a.hp > 0);
   if (!ally || ally.actedThisTurn) return;
 
-  const beforeSp = ally.sp;
-  ally.sp = Math.min(ally.maxSp, ally.sp + COMBAT_CONFIG.chargeSpGain);
+  const wasCharging = Boolean(ally.chargeBuff);
+  ally.chargeBuff = true;
+  ally.chargeGuard = true;
   ally.actedThisTurn = true;
   battleState.selectedAllyPos = null;
 
+  playCharge();
+  setSpotlight('ally', ally.charId, `🔋 ${ally.name}`, ally.avatar, 1000);
+  pushFloater('ally', ally.pos, wasCharging ? '🔋 CARGA+' : '🔋 CARGA', 'charge');
   battleState.logs.unshift(
-    `🔋 [CHARGE] ${ally.name} concentra energía astral (+${ally.sp - beforeSp} SP → ${ally.sp}/${ally.maxSp}).`
+    wasCharging
+      ? `🔋 [CHARGE] ${ally.name} mantiene la carga: sigue con +${Math.round(
+          COMBAT_CONFIG.chargeDamageBonus * 100
+        )}% de daño y -${Math.round(
+          COMBAT_CONFIG.chargeDamageReduction * 100
+        )}% recibido durante el turno enemigo. No obtiene SP.`
+      : `🔋 [CHARGE] ${ally.name} concentra energía: su próximo ataque hará +${Math.round(
+          COMBAT_CONFIG.chargeDamageBonus * 100
+        )}% de daño y recibirá -${Math.round(
+          COMBAT_CONFIG.chargeDamageReduction * 100
+        )}% de daño durante el turno enemigo. No obtiene SP por cargar.`
   );
+  checkAutoEndPlayerTurn();
   battleState.onUpdateUI(battleState);
 }
 
 /**
- * ACCIÓN 4 (MOVIMIENTO TÁCTICO): Selecciona o desplaza una unidad en el tablero 3x3 (Spec §2 y §13).
+ * ACCIÓN 4 (MOVIMIENTO TÁCTICO): mueve/intercambia o ataca según el clic.
  */
 export function handleAllyCellClick(cellIndex, forceMoveSelect = false) {
-  if (!battleState) return;
+  if (!battleState || battleState.pendingEndTurn || battleState.autoRunning) return;
+  if (battleState.phase !== 'player') return;
   const clickedUnit = battleState.allies.find((a) => a.pos === cellIndex && a.hp > 0);
 
-  // Si hay una unidad seleccionada para mover y pulsamos casilla libre -> desplazar
+  // Si hay una unidad en modo mover (botón 🧭) y pulsamos casilla libre -> desplazar
   if (battleState.selectedAllyPos !== null && !clickedUnit) {
-    const movingUnit = battleState.allies.find((a) => a.pos === battleState.selectedAllyPos);
-    if (movingUnit) {
-      movingUnit.pos = cellIndex;
-      const coords = getGridCoordinates(cellIndex);
-      battleState.logs.unshift(
-        `🧭 ${movingUnit.name} se mueve a ${coords.colName}-${coords.rowName}.`
-      );
-    }
-    battleState.selectedAllyPos = null;
-    battleState.onUpdateUI(battleState);
+    moveOrSwapAlly(battleState.selectedAllyPos, cellIndex);
     return;
   }
 
-  // Si se solicita modo selección/movimiento (mantener pulsado o botón Mover)
+  // Modo selección explícito (únicamente desde el botón 🧭 de la tarjeta)
   if (forceMoveSelect && clickedUnit) {
     battleState.selectedAllyPos =
       battleState.selectedAllyPos === cellIndex ? null : cellIndex;
@@ -509,156 +1383,526 @@ export function handleAllyCellClick(cellIndex, forceMoveSelect = false) {
     return;
   }
 
-  // Por defecto, tocar un personaje ejecuta su Ataque Normal (Spec §5.1)
   if (clickedUnit) {
     if (battleState.selectedAllyPos !== null && battleState.selectedAllyPos !== cellIndex) {
-      // Intercambiar posiciones entre dos unidades aliadas
-      const firstUnit = battleState.allies.find((a) => a.pos === battleState.selectedAllyPos);
-      if (firstUnit) {
-        firstUnit.pos = cellIndex;
-        clickedUnit.pos = battleState.selectedAllyPos;
-        battleState.logs.unshift(`🔄 ${firstUnit.name} y ${clickedUnit.name} intercambian posiciones.`);
-      }
-      battleState.selectedAllyPos = null;
-      battleState.onUpdateUI(battleState);
+      moveOrSwapAlly(battleState.selectedAllyPos, cellIndex);
       return;
     }
 
+    // Pulsar un aliado nunca lo selecciona: ataca si aún no actuó; si ya actuó, no hace nada
     if (!clickedUnit.actedThisTurn) {
       performAllyNormalAttack(clickedUnit.charId);
-    } else {
-      // Si ya actuó este turno, seleccionarla permite recolocarla defensivamente
-      battleState.selectedAllyPos =
-        battleState.selectedAllyPos === cellIndex ? null : cellIndex;
-      battleState.onUpdateUI(battleState);
     }
+  }
+}
+
+/**
+ * Activa o desactiva el MODO AUTO. Mientras está activo, el escuadrón juega
+ * solo (movimiento, objetivos, ataques conjuntos, carga y definitivas) hasta
+ * que se vuelve a pulsar el botón.
+ */
+export function toggleAuto() {
+  if (!battleState || battleState.finishing || battleState.clearingWave) return;
+
+  battleState.autoEnabled = !battleState.autoEnabled;
+
+  if (battleState.autoEnabled) {
+    battleState.logs.unshift(
+      '🤖 AUTO activado: el escuadrón moverá, sincronizará, cargará y usará definitivas solo. Pulsa AUTO otra vez para recuperar el control.'
+    );
+    battleState.onUpdateUI(battleState);
+    if (battleState.phase === 'player' && !battleState.pendingEndTurn) runAutoTurn();
+  } else {
+    battleState.autoRunning = false;
+    battleState.logs.unshift('🖐️ AUTO desactivado: recuperas el control del escuadrón.');
+    battleState.onUpdateUI(battleState);
+  }
+}
+
+/**
+ * Coloca a las unidades frágiles en la retaguardia y al mejor atacante en la
+ * vanguardia antes de repartir acciones. Mover no consume la acción del turno.
+ */
+function autoReposition() {
+  if (!battleState) return;
+  const isFree = (pos) => !battleState.allies.some((a) => a.hp > 0 && a.pos === pos);
+  const moveTo = (ally, pos) => {
+    if (!isFree(pos)) return false;
+    ally.pos = pos;
+    return true;
+  };
+
+  for (const ally of battleState.allies) {
+    if (ally.hp <= 0) continue;
+    if (ally.hp / ally.maxHp <= 0.5 && ally.pos % 3 !== 0) {
+      const safeSpot = [0, 3, 6].find((pos) => isFree(pos));
+      if (safeSpot !== undefined) moveTo(ally, safeSpot);
+    }
+  }
+
+  const strongest = battleState.allies
+    .filter((a) => a.hp > 0)
+    .sort((a, b) => b.baseAtk - a.baseAtk)[0];
+  if (strongest && strongest.pos % 3 !== 2) {
+    const frontSpot = [2, 5, 8].find((pos) => isFree(pos));
+    if (frontSpot !== undefined) moveTo(strongest, frontSpot);
   }
 }
 
 /**
  * MODO AUTO TÁCTICO (Spec §17 y §19):
- * Prioriza salir de zonas rojas AoE, lanzar habilidades especiales disponibles y encadenar ataques
- * sobre el mismo objetivo para maximizar Fusion.
+ * 1. Reposiciona antes de actuar.
+ * 2. Usa la definitiva si aporta daño o curación; si no, ataca normal.
+ * 3. Escala los lanzamientos según hitTimingMs (lento -> rápido) para que
+ *    todos los impactos caigan dentro de la ventana de Fusion.
  */
 export function runAutoTurn() {
-  if (!battleState) return;
+  if (
+    !battleState ||
+    battleState.autoRunning ||
+    battleState.pendingEndTurn ||
+    battleState.phase !== 'player' ||
+    battleState.finishing ||
+    battleState.clearingWave
+  ) {
+    return;
+  }
 
-  // 1. Evasión táctica: mover unidades que estén sobre casillas rojas AoE a casillas seguras
+  if (battleState.pendingStrikes.length > 0) {
+    scheduleBattleTimeout(() => {
+      if (battleState && battleState.autoEnabled) runAutoTurn();
+    }, 700);
+    return;
+  }
+
+  battleState.autoRunning = true;
+  autoReposition();
+
+  const targetable = getTargetableEnemies();
+  const needsHeal = battleState.allies.some((a) => a.hp > 0 && a.hp < a.maxHp * 0.72);
+  const plans = [];
+
   for (const ally of battleState.allies) {
-    if (ally.hp <= 0) continue;
-    if (battleState.aoeDangerCells.includes(ally.pos)) {
-      const occupied = new Set(battleState.allies.filter((a) => a.hp > 0).map((a) => a.pos));
-      for (let i = 0; i < 9; i++) {
-        if (!occupied.has(i) && !battleState.aoeDangerCells.includes(i)) {
-          ally.pos = i;
-          battleState.logs.unshift(`🤖 [AUTO] ${ally.name} evade la zona de peligro AoE.`);
-          break;
+    if (ally.hp <= 0 || ally.actedThisTurn) continue;
+
+    if (ally.sp >= ally.skillCost) {
+      if (ally.skillPattern === 'heal_allies') {
+        if (needsHeal) {
+          plans.push({ ally, mode: 'special' });
+          continue;
+        }
+      } else {
+        const patternCells = getPatternCells(ally.skillPattern);
+        if (targetable.some((e) => patternCells.includes(e.pos))) {
+          plans.push({ ally, mode: 'special' });
+          continue;
         }
       }
     }
+
+    plans.push({ ally, mode: targetable.length > 0 ? 'normal' : 'charge' });
   }
 
-  // 2. Ejecutar acciones de las unidades disponibles (Especiales primero, luego Ataques Normales en cadena)
-  for (const ally of battleState.allies) {
-    if (ally.hp <= 0 || ally.actedThisTurn) continue;
-    if (ally.sp >= ally.skillCost) {
-      triggerAllyUltimate(ally.charId);
-    } else {
-      performAllyNormalAttack(ally.charId);
+  if (plans.length === 0) {
+    battleState.autoRunning = false;
+    executeEndTurn();
+    return;
+  }
+
+  // Tiempo total de cada golpe desde que se lanza hasta que impacta.
+  const totalOffset = (plan) =>
+    (plan.ally.hitTimingMs || 600) +
+    COMBAT_CONFIG.allyStrikeWindupMs +
+    (plan.mode === 'special' ? COMBAT_CONFIG.ultimateCutInMs : 0);
+  const maxOffset = Math.max(...plans.map(totalOffset));
+
+  let remainingLaunches = plans.length;
+
+  const dispatchPlanned = (plan) => {
+    if (!battleState) return;
+    if (battleState.autoEnabled && plan.ally.hp > 0 && !plan.ally.actedThisTurn) {
+      if (plan.mode === 'special') {
+        triggerAllyUltimate(plan.ally.charId, true);
+      } else if (plan.mode === 'charge') {
+        performAllyCharge(plan.ally.charId, true);
+      } else {
+        performAllyNormalAttack(plan.ally.charId, true);
+      }
     }
-    if (!battleState) return; // Si ya se ganó la batalla
+    if (!battleState) return;
+    remainingLaunches -= 1;
+    if (remainingLaunches === 0 && battleState.autoEnabled) {
+      battleState.pendingEndTurn = true;
+      if (battleState.pendingStrikes.length === 0) {
+        executeEndTurn();
+      } else {
+        battleState.onUpdateUI(battleState);
+      }
+    }
+  };
+
+  // Los más lentos salen primero: así todos los impactos coinciden.
+  for (const plan of plans) {
+    const launchDelay = Math.max(0, maxOffset - totalOffset(plan));
+    if (launchDelay === 0) {
+      dispatchPlanned(plan);
+      if (!battleState) return;
+    } else {
+      scheduleBattleTimeout(() => dispatchPlanned(plan), launchDelay);
+    }
   }
 
-  // 3. Finalizar fase del jugador
-  executeEndTurn();
+  if (battleState) battleState.onUpdateUI(battleState);
 }
 
 /**
- * Ejecuta la Fase del Enemigo y prepara el siguiente turno (Spec §16).
+ * Un enemigo elige su zona de ataque en secreto, se muestra atacando y luego golpea
+ * a los aliados que estén en esa zona.
  */
-export function executeEndTurn() {
+function resolveSingleEnemyAttack(enemy, onDone) {
   if (!battleState) return;
+  const preferred = ENEMY_ATTACK_PATTERNS.filter((p) => p.key === enemy.patternType);
+  const chosen =
+    preferred.length > 0 && Math.random() < 0.55
+      ? preferred[0]
+      : ENEMY_ATTACK_PATTERNS[Math.floor(Math.random() * ENEMY_ATTACK_PATTERNS.length)];
 
-  const livingEnemies = battleState.enemies.filter((e) => e.hp > 0);
-  if (livingEnemies.length === 0) {
-    finishBattle(true);
+  const hits = chosen.cells
+    .map((cell) => battleState.allies.find((a) => a.pos === cell && a.hp > 0))
+    .filter(Boolean);
+
+  // El enemigo se hace visible antes del impacto, igual que el personaje que ataca.
+  battleState.attackingEnemyId = enemy.id;
+  battleState.enemyTargetCells = hits.length > 0 ? chosen.cells.slice() : [];
+  setSpotlight(
+    'enemy',
+    enemy.id,
+    `⚔️ ${enemy.name} → ${chosen.label}`,
+    enemy.avatar,
+    COMBAT_CONFIG.enemyAttackWindupMs + 550
+  );
+  playEnemyAttack();
+  battleState.onUpdateUI(battleState);
+
+  const finishAttack = () => {
+    if (!battleState) return;
+    battleState.attackingEnemyId = null;
+    battleState.enemyTargetCells = [];
+    battleState.onUpdateUI(battleState);
+    if (onDone) onDone();
+  };
+
+  if (hits.length === 0) {
+    battleState.logs.unshift(
+      `💨 ${enemy.name} ataca la ${chosen.label}... pero no alcanza a ninguna aliada.`
+    );
+    scheduleBattleTimeout(finishAttack, COMBAT_CONFIG.enemyAttackWindupMs);
     return;
   }
 
-  const totalEnemyAtk = livingEnemies.reduce((sum, e) => sum + e.atk, 0);
-  const leadEnemyElement = livingEnemies[0]?.element || 'Oscuridad';
+  scheduleBattleTimeout(() => {
+    if (!battleState || battleState.phase !== 'enemy') return;
 
-  // Impacto AoE enemigo sobre las casillas telegrafiadas
-  for (const cell of battleState.aoeDangerCells) {
-    const hitAlly = battleState.allies.find((a) => a.pos === cell && a.hp > 0);
-    if (hitAlly) {
-      const effStats = evaluateEffectiveAllyStats(hitAlly, battleState.allies, battleState.leaderSkill);
-      const { damage, elemMult } = calculateDamage(
-        totalEnemyAtk * 0.72,
+    for (const target of hits) {
+      const eff = evaluateEffectiveAllyStats(target, battleState.allies, battleState.leaderSkill);
+      const potency = 0.85 + Math.random() * 0.25;
+      const { damage: rawDamage, elemMult } = calculateDamage(
+        enemy.atk * COMBAT_CONFIG.enemyAttackPower * potency,
         1.0,
-        effStats.def,
-        leadEnemyElement,
-        hitAlly.element
+        eff.def,
+        enemy.element,
+        target.element
       );
-      hitAlly.hp = Math.max(0, hitAlly.hp - damage);
-      const effTag = elemMult > 1 ? ' (¡Eficaz!)' : '';
+      const guarded = Boolean(target.chargeGuard);
+      const damage = Math.max(
+        1,
+        Math.round(rawDamage * (guarded ? 1 - COMBAT_CONFIG.chargeDamageReduction : 1))
+      );
+
+      target.hp = Math.max(0, target.hp - damage);
+      if (target.hp === 0 && !target.dyingAt) {
+        // Animación propia de derrota antes de que la casilla quede libre.
+        target.dyingAt = Date.now();
+        playDeath();
+        battleState.logs.unshift(`☠️ ${target.name} cae en combate.`);
+        scheduleBattleTimeout(() => {
+          if (battleState) battleState.onUpdateUI(battleState);
+        }, COMBAT_CONFIG.deathAnimMs + 60);
+      }
+      battleState.recentAllyEffects[target.charId] = {
+        damage,
+        guarded,
+        seq: battleState.nextFxSeq++,
+        expiresAt: Date.now() + 950
+      };
+      pushFloater(
+        'ally',
+        target.pos,
+        guarded ? `-${damage} 🛡️` : `-${damage}`,
+        guarded ? 'blocked' : 'damage'
+      );
+
+      const effTag = elemMult > 1 ? ' (¡Eficaz!)' : elemMult < 1 ? ' (Resistido)' : '';
       battleState.logs.unshift(
-        `💥 ${hitAlly.name} recibe ${damage} de daño AoE${effTag} (DEF aplicada: ${effStats.def}).`
+        `💥 ${enemy.name} golpea a ${target.name} por ${damage}${effTag}${
+          guarded ? ' (carga: -30% de daño)' : ''
+        }.`
       );
     }
-  }
 
-  // Comprobar derrota
-  if (battleState.allies.every((a) => a.hp <= 0)) {
-    finishBattle(false);
-    return;
-  }
+    playAllyHit();
+    finishAttack();
+  }, COMBAT_CONFIG.enemyAttackWindupMs);
+}
 
-  // Preparar siguiente turno
+/**
+ * Fase enemiga ronda a ronda, con pausas para ver cada impacto.
+ */
+function runEnemyPhase() {
+  if (!battleState) return;
+  battleState.phase = 'enemy';
+  battleState.pendingEndTurn = true;
+  battleState.selectedAllyPos = null;
+  battleState.previewCells = [];
+  battleState.logs.unshift(`--- Ronda ${battleState.turn}: Fase Enemiga ---`);
+  battleState.onUpdateUI(battleState);
+
+  const attackers = battleState.enemies.filter((e) => e.hp > 0 && !e.defeated);
+  let index = 0;
+
+  const attackNext = () => {
+    // Si la oleada ya se superó o el turno cambió, los ataques pendientes se cancelan.
+    if (!battleState || battleState.phase !== 'enemy' || battleState.clearingWave) return;
+
+    while (index < attackers.length && attackers[index].hp <= 0) index += 1;
+
+    if (index >= attackers.length) {
+      if (battleState.phase !== 'enemy') return;
+      battleState.onUpdateUI(battleState);
+      scheduleBattleTimeout(() => {
+        if (battleState) endRound();
+      }, COMBAT_CONFIG.enemyPhaseEndDelayMs);
+      return;
+    }
+
+    const enemy = attackers[index++];
+    resolveSingleEnemyAttack(enemy, () => {
+      if (!battleState) return;
+      const anyAlive = battleState.allies.some((a) => a.hp > 0);
+      if (!anyAlive) {
+        scheduleBattleTimeout(() => {
+          if (battleState) finishBattle(false);
+        }, 900);
+        return;
+      }
+      scheduleBattleTimeout(attackNext, COMBAT_CONFIG.enemyHitDelayMs);
+    });
+  };
+
+  scheduleBattleTimeout(attackNext, COMBAT_CONFIG.enemyFirstHitDelayMs);
+}
+
+/**
+ * Cierra la ronda y devuelve el turno al jugador.
+ */
+function endRound() {
+  if (!battleState) return;
+
   battleState.turn += 1;
+  battleState.phase = 'player';
+  battleState.pendingEndTurn = false;
+  battleState.autoRunning = false;
   battleState.selectedAllyPos = null;
   battleState.previewCells = [];
   battleState.fusionCountThisTurn = 0;
-  battleState.lastStrikeTargetId = null;
+  battleState.lastHitsByEnemy = {};
+  battleState.recentEnemyEffects = {};
+  battleState.recentAllyEffects = {};
+  battleState.spotlight = null;
+  battleState.attackingEnemyId = null;
+  battleState.enemyTargetCells = [];
+  battleState.endingTurn = false;
+  battleState.activeGroupTargetId = null;
   for (const ally of battleState.allies) {
     ally.actedThisTurn = false;
+    ally.chargeGuard = false;
   }
-  battleState.aoeDangerCells = generateEnemyAoeTelegraph(battleState.enemies);
-  battleState.logs.unshift(`--- Turno ${battleState.turn}: Fase del Jugador ---`);
+  battleState.logs.unshift(`--- Ronda ${battleState.turn}: Fase del Jugador ---`);
 
   battleState.onUpdateUI(battleState);
+
+  // En AUTO, la siguiente ronda se juega sola.
+  if (battleState.autoEnabled) {
+    scheduleBattleTimeout(() => {
+      if (battleState && battleState.autoEnabled && battleState.phase === 'player') {
+        runAutoTurn();
+      }
+    }, 900);
+  }
 }
 
-function checkVictoryCondition() {
-  if (!battleState) return;
-  const anyLiving = battleState.enemies.some((e) => e.hp > 0);
-  const anyOverkillPending = battleState.enemies.some(
-    (e) => e.overkillEnabled && !e.overkillCompleted
-  );
+/**
+ * Ejecuta la Fase del Enemigo y prepara la siguiente ronda (Spec §16).
+ * Da margen para que terminen de drenar las barras y lleguen los orbes de botín
+ * antes de que ataque el enemigo.
+ */
+export function executeEndTurn() {
+  if (!battleState || battleState.phase !== 'player') return;
+  if (battleState.endingTurn || battleState.clearingWave || battleState.finishing) return;
 
-  // Si todos los enemigos llegaron a 0 HP y no queda ningún Overkill activo por aprovechar
-  if (!anyLiving && !anyOverkillPending) {
-    finishBattle(true);
+  if (battleState.pendingStrikes.length > 0) {
+    battleState.pendingEndTurn = true;
+    battleState.onUpdateUI(battleState);
+    return;
   }
+
+  battleState.pendingEndTurn = true;
+  battleState.endingTurn = true;
+  battleState.autoRunning = false;
+  battleState.onUpdateUI(battleState);
+
+  // 1) El turno se cierra por completo: el último ataque ya terminó y un nuevo
+  //    golpe contaría como ataque nuevo.
+  scheduleBattleTimeout(() => {
+    if (!battleState || battleState.phase !== 'player') return;
+
+    // 2) Unos instantes después del final del turno llegan los materiales:
+    //    cada partícula sale del enemigo y viaja a una aliada al azar.
+    scheduleBattleTimeout(() => {
+      if (!battleState || battleState.phase !== 'player') return;
+      releasePendingLoot();
+      battleState.onUpdateUI(battleState);
+
+      // 3) La fase enemiga empieza solo cuando cada partícula ya ha llegado.
+      waitForLootDelivery(() => {
+        if (!battleState || battleState.phase !== 'player') return;
+        battleState.endingTurn = false;
+        const livingEnemies = battleState.enemies.filter((e) => e.hp > 0 && !e.defeated);
+        if (livingEnemies.length === 0) {
+          checkWaveStatus();
+          return;
+        }
+        runEnemyPhase();
+      }, COMBAT_CONFIG.lootAfterDeliveryDelayMs);
+    }, COMBAT_CONFIG.lootReleaseDelayMs);
+  }, COMBAT_CONFIG.endTurnSettleDelayMs);
+}
+
+/**
+ * Comprueba si la oleada actual está limpia. Si quedan oleadas, pasa a la
+ * siguiente; si era la última, cierra el combate con victoria.
+ */
+function checkWaveStatus() {
+  if (!battleState || battleState.finishing || battleState.clearingWave) return;
+
+  const anyEnemyLeft = battleState.enemies.some((e) => !e.defeated);
+  if (anyEnemyLeft) return;
+
+  if (battleState.waveIndex < battleState.totalWaves - 1) {
+    advanceWave();
+    return;
+  }
+
+  battleState.finishing = true;
+  battleState.pendingEndTurn = true;
+  battleState.onUpdateUI(battleState);
+  // Las últimas partículas llegan antes de cerrar la batalla.
+  releasePendingLoot();
+  waitForLootDelivery(() => {
+    if (battleState) finishBattle(true);
+  }, COMBAT_CONFIG.victoryDelayMs);
+}
+
+/**
+ * Avanza a la siguiente oleada tras un pequeño cartel y una pausa.
+ */
+function advanceWave() {
+  battleState.clearingWave = true;
+  battleState.pendingEndTurn = true;
+  battleState.autoRunning = false;
+  battleState.endingTurn = false;
+
+  battleState.waveBanner = `🌊 ¡Oleada ${battleState.waveIndex + 1} superada!`;
+  battleState.logs.unshift(
+    `🌊 ¡Oleada ${battleState.waveIndex + 1}/${battleState.totalWaves} superada! Prepara al escuadrón...`
+  );
+  battleState.onUpdateUI(battleState);
+
+  // Las partículas acumuladas llegan a las aliadas antes de la nueva oleada.
+  releasePendingLoot();
+  waitForLootDelivery(() => {
+    if (!battleState) return;
+
+    battleState.waveIndex += 1;
+    const wave = WAVE_DEFINITIONS[battleState.waveIndex];
+    battleState.enemies = buildWaveEnemies(battleState.waveIndex);
+    battleState.turn += 1;
+    battleState.phase = 'player';
+    battleState.pendingEndTurn = false;
+    battleState.clearingWave = false;
+    battleState.endingTurn = false;
+    battleState.activeGroupTargetId = null;
+    battleState.lockedTargetEnemyId = null;
+    battleState.previewCells = [];
+    battleState.fusionCountThisTurn = 0;
+    battleState.lastHitsByEnemy = {};
+    battleState.recentEnemyEffects = {};
+    battleState.recentAllyEffects = {};
+    battleState.spotlight = null;
+    battleState.attackingEnemyId = null;
+    battleState.enemyTargetCells = [];
+    for (const ally of battleState.allies) {
+      ally.actedThisTurn = false;
+      ally.chargeGuard = false;
+    }
+
+    battleState.waveBanner = `⚔️ Oleada ${battleState.waveIndex + 1}/${battleState.totalWaves}: ${wave.name}`;
+    battleState.logs.unshift(
+      `⚔️ Oleada ${battleState.waveIndex + 1}/${battleState.totalWaves} — ${wave.name}. Enemigos: ${battleState.enemies.length}.`
+    );
+    battleState.onUpdateUI(battleState);
+
+    scheduleBattleTimeout(() => {
+      if (!battleState) return;
+      battleState.waveBanner = null;
+      battleState.onUpdateUI(battleState);
+    }, COMBAT_CONFIG.waveBannerMs);
+
+    if (battleState.autoEnabled) {
+      scheduleBattleTimeout(() => {
+        if (battleState && battleState.autoEnabled) runAutoTurn();
+      }, 1200);
+    }
+  }, COMBAT_CONFIG.waveTransitionDelayMs);
 }
 
 /**
  * Concluye la batalla y entrega recompensas (incluyendo bono de Overkill).
  */
 function finishBattle(victory) {
+  if (!battleState) return;
+
   const state = getState();
   const overkillBonus = battleState?.overkillBonusEarned || false;
 
   if (victory) {
-    state.resources.gold += overkillBonus ? 750 : 450;
-    state.resources.gems += overkillBonus ? 250 : 150;
-    state.resources.affectionEssence += overkillBonus ? 10 : 5;
+    // La ventaja de Overkill ya se entrega como botín extra durante el combate.
+    state.resources.gold += 450;
+    state.resources.gems += 150;
+    state.resources.affectionEssence += 5;
     saveState();
+    playVictory();
   }
 
+  clearAllBattleTimers(battleState);
   const callback = battleState.onBattleEnd;
   battleState = null;
   if (callback) callback(victory, overkillBonus);
+}
+
+export function abortBattle() {
+  clearAllBattleTimers(battleState);
+  battleState = null;
 }
 
 export function getBattleState() {

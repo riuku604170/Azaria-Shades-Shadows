@@ -2,26 +2,82 @@
  * UI.JS
  * Actualización de recursos, renderizado de tarjetas con Terrain Skills y Leader Skills,
  * formación previa 3x3 y tablero de combate con gestos (Tocar, Deslizar ↑/↓, Mover),
- * SP individual, Fusion y barra Overkill.
+ * SP individual, Fusion, daño flotante, colores por elemento y vista previa de daño.
  */
 
-import { getState, saveState } from './state.js';
+import { getState, saveState } from './state.js?v=2026-12-10c';
 import {
   getCharacterTemplate,
   getGridCoordinates,
-  ELEMENT_ICONS
-} from './data-characters.js';
-import { calculateUnitStats, levelUpUnit, giftIntimacyEssence } from './progression.js';
+  getElementalMultiplier,
+  ELEMENT_ICONS,
+  ELEMENT_COLORS,
+  MAX_INTIMACY_LEVEL
+} from './data-characters.js?v=2026-12-10c';
+import {
+  calculateUnitStats,
+  levelUpUnit,
+  giftIntimacyEssence,
+  intimacyGiftCost,
+  intimacyHeartsLeft,
+  intimacyHeartsToMax,
+  ascendUnitWithShards,
+  ascensionShardCost,
+  shardsToMaxStars,
+  MAX_STARS
+} from './progression.js?v=2026-12-10c';
 import {
   handleAllyCellClick,
   performAllyNormalAttack,
   triggerAllyUltimate,
   performAllyCharge,
-  setSkillPreview,
-  evaluateEffectiveAllyStats
-} from './combat.js';
+  evaluateEffectiveAllyStats,
+  toggleEnemyTargetLock,
+  moveOrSwapAlly,
+  getPatternCells,
+  getDamagePreview,
+  drainDurationMsFor
+} from './combat.js?v=2026-12-10c';
+import {
+  playLevelUp,
+  playAscend,
+  playHeart,
+  playHeartLevelUp,
+  playError,
+  playDeploy,
+  playConfirm,
+  playRarity,
+  playLoot,
+  playModalOpen,
+  playModalClose
+} from './sfx.js?v=2026-12-10c';
 
 let selectedFormationCharId = null;
+let activePointerSession = null;
+let deferredBattleRender = null;
+
+const SWIPE_ACTION_PX = 26;
+const cutinNodes = new Map();
+const lootOrbNodes = new Map();
+// Barras con drenaje progresivo: clave -> recorrido en curso y último valor visto.
+const hpDrainAnims = new Map();
+const hpLastShown = new Map();
+let hpDrainRaf = null;
+let orbSyncTimer = null;
+const DEATH_ANIM_MS = 950;
+let lastBattleRef = null;
+
+const COL_LABELS = {
+  REAR: 'Retaguardia',
+  MIDDLE: 'Centro',
+  VANGUARD: 'Vanguardia'
+};
+
+const COL_HINTS = {
+  REAR: '🛡️ +DEF',
+  MIDDLE: '💚 +CUR',
+  VANGUARD: '⚔️ +ATK'
+};
 
 /**
  * Actualiza los contadores de recursos en la barra superior y el pity del gacha.
@@ -55,12 +111,13 @@ export function renderLobbySecretary() {
   const owned = state.ownedUnits.find((u) => u.charId === tpl.id);
   const intimacyLvl = owned ? owned.intimacyLevel : 1;
 
+  container.dataset.element = tpl.element;
   container.innerHTML = `
     <span class="rarity-badge rarity-${tpl.rarity}">${tpl.rarity} · ${ELEMENT_ICONS[tpl.element]} ${tpl.element}</span>
-    <div class="secretary-avatar">${tpl.avatar}</div>
+    <div class="secretary-art">${tpl.avatar}</div>
     <h3>${tpl.name}</h3>
-    <small style="color: var(--text-muted)">${tpl.title} · Vínculo Nv.${intimacyLvl}</small>
-    <small style="color: #fde68a">👑 Líder: ${tpl.leaderSkill.desc}</small>
+    <small style="color: var(--text-muted)">${tpl.title} · Vínculo Nv.${intimacyLvl}/${MAX_INTIMACY_LEVEL}</small>
+    <small style="color: #e8c77b">👑 Líder: ${tpl.leaderSkill.desc}</small>
     <p class="secretary-quote">"${tpl.lobbyQuote}"</p>
   `;
 }
@@ -82,43 +139,90 @@ export function renderRoster() {
     const nextCost = unit.level * 200;
     const isDeployed = unit.gridPos !== null && unit.gridPos >= 0;
     const coords = isDeployed ? getGridCoordinates(unit.gridPos) : null;
+    const ascendCost = unit.stars < MAX_STARS ? ascensionShardCost(unit.stars) : 0;
+    const shardsLeft = shardsToMaxStars(unit);
 
     const card = document.createElement('div');
     card.className = 'char-card';
+    card.dataset.element = tpl.element;
     card.innerHTML = `
       <div class="char-card-top">
         <span class="rarity-badge rarity-${tpl.rarity}">${tpl.rarity} · ${ELEMENT_ICONS[tpl.element]} ${tpl.element}</span>
-        <span>${'★'.repeat(unit.stars)}</span>
+        <span style="color: var(--accent-gold)">${'★'.repeat(unit.stars)}</span>
       </div>
       <div class="char-portrait">${tpl.avatar}</div>
       <div>
-        <strong>${tpl.name}</strong> <small>(Nv.${unit.level})</small>
-        <div style="font-size:0.78rem;color:var(--text-muted)">HP ${stats.hp} · ATK ${stats.atk} · DEF ${stats.def} · HEAL ${stats.heal}</div>
-        <div style="font-size:0.74rem;color:#6ee7b7;margin-top:2px">🏔️ Terreno: ${tpl.terrainSkill.desc}</div>
-        <div style="font-size:0.74rem;color:#a5b4fc">✨ Especial (${tpl.skillCost} SP): ${tpl.skillName}</div>
+        <strong>${tpl.name}</strong> <small style="color:var(--text-muted)">(Nv.${unit.level})</small>
+        <div class="char-stats-mini">
+          <span>❤️ HP ${stats.hp}</span>
+          <span>⚔️ ATK ${stats.atk}</span>
+          <span>🛡️ DEF ${stats.def}</span>
+          <span>💚 CUR ${stats.heal}</span>
+        </div>
+        <div style="font-size:0.76rem;color:#9cc7a0;margin-top:0.45rem">🏔️ ${tpl.terrainSkill.desc}</div>
+        <div style="font-size:0.76rem;color:#b8d0e6;margin-top:2px">✨ <strong>${tpl.skillName}</strong> (${tpl.skillCost} SP): ${tpl.skillDesc}</div>
+        <div style="font-size:0.76rem;color:#e8c77b;margin-top:2px">👑 ${tpl.leaderSkill.desc}</div>
+        <div class="shard-row">🧩 Fragmentos: <strong>${unit.shards}</strong>${
+          unit.stars < MAX_STARS
+            ? ` · Ascender: ${ascendCost} · Faltan ${Math.max(0, shardsLeft - unit.shards)} para el máximo`
+            : ' · Ascensión al máximo'
+        }</div>
       </div>
-      <div style="display:flex;gap:0.4rem;flex-wrap:wrap;margin-top:auto">
-        <button class="btn-primary" data-lvl="${unit.charId}" style="flex:1">Nv+ (${nextCost}🪙)</button>
-        <button class="btn-ghost" data-deploy="${unit.charId}">${isDeployed ? coords.colName : 'Desplegar'}</button>
-        <button class="btn-ghost" data-sec="${unit.charId}" title="Fijar como Líder en Inicio">👑</button>
+      <div class="char-card-actions">
+        <div class="char-card-row">
+          <button class="btn-primary lvl-btn" data-lvl="${unit.charId}" title="Subir al nivel ${unit.level + 1} por ${nextCost} de oro">
+            <span class="lvl-btn-main">⬆️ Nivel</span>
+            <span class="lvl-btn-cost">💰 ${nextCost}</span>
+          </button>
+          <button class="btn-accent lvl-btn" data-ascend="${unit.charId}" ${
+            unit.stars >= MAX_STARS || unit.shards < ascendCost ? 'disabled' : ''
+          }>${unit.stars >= MAX_STARS ? '★ Estrellas<br />al máximo' : `<span class="lvl-btn-main">⭐ Ascender</span><span class="lvl-btn-cost">🧩 ${ascendCost}</span>`}</button>
+        </div>
+        <div class="char-card-row">
+          <button class="btn-ghost deploy-btn" data-deploy="${unit.charId}">${isDeployed ? COL_LABELS[coords.colName] : 'Desplegar'}</button>
+          <button class="btn-ghost" data-ult="${unit.charId}" title="Ver la habilidad definitiva">📖</button>
+          <button class="btn-ghost" data-sec="${unit.charId}" title="Fijar como Líder en Inicio">👑</button>
+        </div>
       </div>
     `;
 
     card.querySelector('[data-lvl]').addEventListener('click', () => {
       const res = levelUpUnit(unit.charId);
-      if (!res.ok) showModal('Recursos insuficientes', `<p>${res.msg}</p>`);
+      if (!res.ok) {
+        playError();
+        showModal('Recursos insuficientes', `<p>${res.msg}</p>`);
+        return;
+      }
+      playLevelUp();
       updateTopBar();
       renderRoster();
     });
 
+    card.querySelector('[data-ascend]').addEventListener('click', () => {
+      const res = ascendUnitWithShards(unit.charId);
+      if (!res.ok) {
+        playError();
+        showModal('Fragmentos insuficientes', `<p>${res.msg}</p>`);
+        return;
+      }
+      playAscend();
+      // La siguiente ascensión cuesta más: se refresca la carta completa.
+      renderRoster();
+      showModal('¡Ascensión completada!', `<p><strong>${tpl.name}</strong> subió a <strong>${res.newStars}★</strong> y sus estadísticas mejoraron.</p>`);
+    });
+
+    card.querySelector('[data-ult]').addEventListener('click', () => showUltimateInfo(tpl));
+
     card.querySelector('[data-deploy]').addEventListener('click', () => {
       selectedFormationCharId = unit.charId;
+      playDeploy();
       renderFormationEditor();
     });
 
     card.querySelector('[data-sec]').addEventListener('click', () => {
       state.secretaryId = unit.charId;
       saveState();
+      playConfirm();
       renderLobbySecretary();
       showModal(
         'Líder actualizada',
@@ -128,6 +232,32 @@ export function renderRoster() {
 
     grid.appendChild(card);
   }
+}
+
+/**
+ * Muestra el detalle de la habilidad definitiva: coste, potencia y zona de impacto.
+ */
+function showUltimateInfo(tpl) {
+  const zone = new Set(getPatternCells(tpl.skillPattern));
+  const cells = Array.from(
+    { length: 9 },
+    (_, i) => `<div class="ult-cell ${zone.has(i) ? 'on' : ''}"></div>`
+  ).join('');
+
+  showModal(
+    `${tpl.avatar} ${tpl.name} — Definitiva`,
+    `<div class="ult-preview">
+      <div class="ult-grid">${cells}</div>
+      <div>
+        <p style="margin:0 0 .4rem"><strong>✨ ${tpl.skillName}</strong></p>
+        <p style="margin:0 0 .3rem">Coste: <strong>${tpl.skillCost} SP</strong> · Potencia: <strong>${Math.round(
+          tpl.skillPower * 100
+        )}%</strong> del ATK</p>
+        <p style="margin:0 0 .3rem">${tpl.skillDesc}</p>
+        <p style="margin:0;font-size:.82rem;color:var(--text-muted)">Las casillas doradas muestran la zona que golpea. Terreno: ${tpl.terrainSkill.desc}</p>
+      </div>
+    </div>`
+  );
 }
 
 /**
@@ -145,14 +275,14 @@ function renderFormationEditor() {
     <div id="formation-mini-grid" class="formation-mini-grid"></div>
     <div>
       <h3>Escuadrón Activo (${deployedCount}/5 unidades)</h3>
-      <p style="font-size:0.84rem;color:var(--text-muted);margin:0.35rem 0">
-        Columna Izq: <strong>REAR (DEF +5%)</strong> · Centro: <strong>MIDDLE (HEAL +5%)</strong> · Der: <strong>VANGUARD (ATK +5%)</strong>
+      <p style="font-size:0.85rem;color:var(--text-muted);margin:0.35rem 0">
+        Izq: <strong>Retaguardia (DEF +5%)</strong> · Centro: <strong>Centro (CUR +5%)</strong> · Der: <strong>Vanguardia (ATK +5%)</strong>
       </p>
-      <p style="font-size:0.84rem;color:#c7d2fe">
+      <p style="font-size:0.85rem;color:#e5cfa2">
         ${
           selectedTpl
-            ? `Seleccionada: <strong>${selectedTpl.name}</strong> (${selectedTpl.terrainSkill.desc}). Haz clic en una casilla.`
-            : 'Pulsa <strong>"Desplegar"</strong> en una carta abajo para asignarla o haz clic en una casilla ocupada para retirarla.'
+            ? `Seleccionada: <strong>${selectedTpl.name}</strong> (${selectedTpl.terrainSkill.desc}). Elige una casilla en el tablero.`
+            : 'Pulsa <strong>"Desplegar"</strong> en una carta abajo para asignarla, o haz clic en una casilla ocupada para retirarla.'
         }
       </p>
     </div>
@@ -169,9 +299,11 @@ function renderFormationEditor() {
 
     if (occupant) {
       const tpl = getCharacterTemplate(occupant.charId);
-      slot.innerHTML = `<span style="font-size:1.25rem">${tpl.avatar}</span><strong>${tpl.name}</strong><small style="font-size:0.62rem;color:#94a3b8">${coords.colName}</small>`;
+      slot.dataset.element = tpl.element;
+      slot.style.borderColor = ELEMENT_COLORS[tpl.element] || 'var(--accent-gold)';
+      slot.innerHTML = `<span style="font-size:1.3rem">${tpl.avatar}</span><strong>${tpl.name}</strong><small style="font-size:0.64rem;color:var(--text-muted)">${COL_LABELS[coords.colName]}</small>`;
     } else {
-      slot.innerHTML = `<span style="color:var(--text-muted);font-size:0.65rem">${coords.colName}</span>`;
+      slot.innerHTML = `<span style="color:var(--text-muted);font-size:0.66rem">${COL_LABELS[coords.colName]}</span><small style="color:rgba(182,162,132,0.7);font-size:0.62rem">${COL_HINTS[coords.colName]}</small>`;
     }
 
     slot.addEventListener('click', () => {
@@ -215,6 +347,15 @@ export function renderIntimacyScreen() {
   for (const unit of state.ownedUnits) {
     const tpl = getCharacterTemplate(unit.charId);
     if (!tpl) continue;
+    const atMaxIntimacy = unit.intimacyLevel >= MAX_INTIMACY_LEVEL;
+    const giftCost = intimacyGiftCost(unit);
+    const heartsLeft = intimacyHeartsLeft(unit);
+    const heartsOwned = state.resources.affectionEssence;
+    const heartsToMax = intimacyHeartsToMax(unit);
+    const allHearts = Math.min(heartsOwned, heartsToMax);
+    const expPct = atMaxIntimacy
+      ? 100
+      : Math.max(0, Math.min(100, (unit.intimacyExp / Math.max(1, giftCost)) * 100));
     const scenesHtml = tpl.intimacyScenes
       .map((sc) => {
         const unlocked = unit.intimacyLevel >= sc.level;
@@ -226,38 +367,64 @@ export function renderIntimacyScreen() {
 
     const card = document.createElement('div');
     card.className = 'char-card';
+    card.dataset.element = tpl.element;
     card.innerHTML = `
       <div class="char-card-top">
         <strong>${tpl.name}</strong>
-        <span>💗 Vínculo Nv.${unit.intimacyLevel}</span>
+        <span>💗 Vínculo Nv.${unit.intimacyLevel}/${MAX_INTIMACY_LEVEL}</span>
       </div>
       <div class="char-portrait">${tpl.avatar}</div>
       <div class="intimacy-meter">
-        <div class="intimacy-fill" style="width:${unit.intimacyExp}%"></div>
+        <div class="intimacy-fill" style="width:${expPct}%"></div>
       </div>
-      <button class="btn-primary" data-gift="${unit.charId}">Regalar Esencia (5 💗)</button>
+      <div class="intimacy-exp-line">
+        <span>${atMaxIntimacy ? 'Vínculo completo' : `${unit.intimacyExp} / ${giftCost} 💗`}</span>
+        <span>${atMaxIntimacy ? '💞' : `Faltan ${heartsLeft} 💗`}</span>
+      </div>
+      <div class="intimacy-actions">
+        ${
+          atMaxIntimacy
+            ? '<button class="btn-primary" disabled>💞 Vínculo al máximo</button>'
+            : `
+          <button class="btn-ghost" data-gift="5" ${heartsOwned < 1 ? 'disabled' : ''}>+5 💗</button>
+          <button class="btn-primary" data-gift="left" ${heartsLeft < 1 || heartsOwned < 1 ? 'disabled' : ''}>
+            Completar nivel (${heartsLeft} 💗)
+          </button>
+          <button class="btn-accent" data-gift="all" ${allHearts < 1 ? 'disabled' : ''}>
+            Dar todo (${allHearts} 💗)
+          </button>`
+        }
+      </div>
       <div style="display:flex;flex-direction:column;gap:0.4rem;margin-top:0.3rem">
         ${scenesHtml}
       </div>
     `;
 
-    card.querySelector('[data-gift]').addEventListener('click', () => {
-      const res = giftIntimacyEssence(unit.charId, 5);
-      if (!res.ok) {
-        showModal('Aviso', `<p>${res.msg}</p>`);
-        return;
-      }
-      updateTopBar();
-      renderIntimacyScreen();
-      if (res.leveledUp) {
-        showModal('¡Vínculo Fortalecido!', `<p>Tu afinidad con <strong>${tpl.name}</strong> ha subido a <strong>Nivel ${res.newLevel}</strong>.</p>`);
-      }
+    card.querySelectorAll('[data-gift]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.gift;
+        const amount = mode === 'left' ? heartsLeft : mode === 'all' ? allHearts : 5;
+        const res = giftIntimacyEssence(unit.charId, amount);
+        if (!res.ok) {
+          playError();
+          showModal('Aviso', `<p>${res.msg}</p>`);
+          return;
+        }
+        updateTopBar();
+        renderIntimacyScreen();
+        if (res.leveledUp) playHeartLevelUp();
+        else playHeart();
+        if (res.leveledUp) {
+          showModal('¡Vínculo Fortalecido!', `<p>Tu afinidad con <strong>${tpl.name}</strong> ha subido a <strong>Nivel ${res.newLevel}</strong>.</p>`);
+        }
+      });
     });
 
     card.querySelectorAll('[data-scene]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const lvl = Number(btn.dataset.scene);
         const scene = tpl.intimacyScenes.find((s) => s.level === lvl);
+        playConfirm();
         showModal(
           `${tpl.name} — ${scene.title}`,
           `<div class="scene-dialogue-box">${scene.text}</div>`
@@ -269,72 +436,784 @@ export function renderIntimacyScreen() {
   }
 }
 
-/**
- * Conecta gestos de Astral Stairways en cada casilla del tablero aliado:
- * - Clic / Toque corto -> Ataque Normal
- * - Deslizar hacia arriba (Swipe Up) -> Habilidad Especial (SP)
- * - Deslizar hacia abajo (Swipe Down) -> Charge (+SP)
- * - Mantener pulsado (Long press > 380ms) -> Seleccionar para mover
- */
-function attachAstralCellGestures(cellEl, cellIndex, unit) {
-  let startY = 0;
-  let pressTimer = null;
-  let longPressed = false;
+function isPointInRect(x, y, rect, pad = 0) {
+  return (
+    x >= rect.left - pad &&
+    x <= rect.right + pad &&
+    y >= rect.top - pad &&
+    y <= rect.bottom + pad
+  );
+}
 
-  cellEl.addEventListener('pointerdown', (e) => {
-    startY = e.clientY;
-    longPressed = false;
-    if (unit) {
-      pressTimer = setTimeout(() => {
-        longPressed = true;
-        handleAllyCellClick(cellIndex, true);
-      }, 380);
-    }
-  });
-
-  cellEl.addEventListener('pointerup', (e) => {
-    if (pressTimer) clearTimeout(pressTimer);
-    if (longPressed) return;
-
-    const deltaY = e.clientY - startY;
-    if (unit && deltaY < -28) {
-      // Deslizar hacia arriba -> Habilidad Especial
-      triggerAllyUltimate(unit.charId);
-      return;
-    }
-    if (unit && deltaY > 28) {
-      // Deslizar hacia abajo -> Charge (+SP)
-      performAllyCharge(unit.charId);
-      return;
-    }
-
-    // Toque normal -> Ataque Normal o mover si había casilla seleccionada
-    handleAllyCellClick(cellIndex, false);
-  });
-
-  cellEl.addEventListener('pointercancel', () => {
-    if (pressTimer) clearTimeout(pressTimer);
+function highlightEnemyPreviewDirect(pattern) {
+  const cells = document.querySelectorAll('#enemy-grid .grid-cell');
+  const activeSet = new Set(pattern ? getPatternCells(pattern) : []);
+  cells.forEach((cell, idx) => {
+    cell.classList.toggle('player-target-preview', activeSet.has(idx));
   });
 }
 
 /**
- * Renderiza el estado actual de ambos tableros 3x3, HUD de Fusion, SP individual y Overkill.
+ * Dirección del gesto: cualquier deslizamiento hacia arriba activa Skill y
+ * cualquier deslizamiento hacia abajo activa Charge, aunque se pase del botón.
+ */
+function resolveSwipeIntent(session, x, y) {
+  if (!session) return null;
+  const skillRect = session.skillEl?.getBoundingClientRect();
+  const chargeRect = session.chargeEl?.getBoundingClientRect();
+  if (skillRect && isPointInRect(x, y, skillRect, 6)) return 'skill';
+  if (chargeRect && isPointInRect(x, y, chargeRect, 6)) return 'charge';
+  const dy = y - session.startY;
+  if (dy <= -SWIPE_ACTION_PX) return 'skill';
+  if (dy >= SWIPE_ACTION_PX) return 'charge';
+  return null;
+}
+
+function setSessionAction(session, action, unit) {
+  if (!session) return;
+  session.hoveredAction = action;
+  session.skillEl?.classList.toggle('hovered-selected', action === 'skill');
+  session.chargeEl?.classList.toggle('hovered-selected', action === 'charge');
+  if (action === 'skill' && unit?.skillPattern !== 'heal_allies') {
+    highlightEnemyPreviewDirect(unit?.skillPattern);
+  } else {
+    highlightEnemyPreviewDirect(null);
+  }
+}
+
+/**
+ * Barras de vida y Overkill con drenaje progresivo.
+ * Cada golpe fija el valor nuevo y la barra recorre el camino desde el valor que
+ * se ve ahora mismo. Si llegan más golpes, el recorrido continúa y acumula.
+ */
+function startHpDrainLoop() {
+  if (hpDrainRaf !== null) return;
+  const step = () => {
+    hpDrainRaf = null;
+    const now = performance.now();
+    let active = false;
+    let finishedHpBar = false;
+    for (const [key, anim] of [...hpDrainAnims]) {
+      const t = anim.duration > 0 ? Math.min(1, (now - anim.t0) / anim.duration) : 1;
+      const value = anim.from + (anim.to - anim.from) * t;
+      anim.paint(value);
+      if (t < 1) {
+        active = true;
+      } else {
+        hpDrainAnims.delete(key);
+        // Al terminar la vida de un enemigo hay que pasar a su barra de Overkill.
+        if (key.endsWith(':hp')) finishedHpBar = true;
+      }
+    }
+    if (active) hpDrainRaf = requestAnimationFrame(step);
+    if (finishedHpBar && lastBattleRef) renderCombatField(lastBattleRef);
+  };
+  hpDrainRaf = requestAnimationFrame(step);
+}
+
+/** Valor que se está viendo ahora mismo para una clave de barra. */
+function currentDrainValue(key, fallback) {
+  const anim = hpDrainAnims.get(key);
+  if (!anim) return fallback;
+  const t =
+    anim.duration > 0 ? Math.min(1, (performance.now() - anim.t0) / anim.duration) : 1;
+  return anim.from + (anim.to - anim.from) * t;
+}
+
+function setHpDrainValue(key, target, paint, fromValue = null) {
+  const now = performance.now();
+  const prev = hpDrainAnims.get(key);
+  let current;
+
+  if (prev) {
+    const t = prev.duration > 0 ? Math.min(1, (now - prev.t0) / prev.duration) : 1;
+    current = prev.from + (prev.to - prev.from) * t;
+  } else if (fromValue !== null) {
+    current = fromValue;
+  } else if (hpLastShown.has(key)) {
+    // Un golpe nuevo continúa desde el último valor visible de la barra.
+    current = hpLastShown.get(key);
+  } else {
+    current = target;
+  }
+
+  hpLastShown.set(key, target);
+
+  // Si la barra ya va hacia este mismo valor, solo se actualiza el modo de pintar.
+  if (prev && Math.abs(prev.to - target) < 0.001) {
+    prev.paint = paint;
+    return;
+  }
+
+  const distance = Math.abs(target - current);
+  if (distance < 0.4) {
+    hpDrainAnims.delete(key);
+    paint(target);
+    return;
+  }
+
+  hpDrainAnims.set(key, {
+    from: current,
+    to: target,
+    t0: now,
+    duration: drainDurationMsFor(distance),
+    paint
+  });
+  paint(current);
+  startHpDrainLoop();
+}
+
+/**
+ * Símbolo de efectividad del tipo de un personaje contra el enemigo marcado.
+ */
+function buildEffectivenessMark(attackerElement, enemy, compact = false) {
+  if (!enemy) return '';
+  const mult = getElementalMultiplier(attackerElement, enemy.element);
+  if (mult > 1) {
+    return `<span class="effect-mark strong" title="${attackerElement} es muy eficaz contra ${enemy.element} (×${mult})">▲${
+      compact ? '' : ' Muy eficaz'
+    }</span>`;
+  }
+  if (mult < 1) {
+    return `<span class="effect-mark weak" title="${attackerElement} es poco eficaz contra ${enemy.element} (×${mult})">▼${
+      compact ? '' : ' Poco eficaz'
+    }</span>`;
+  }
+  return '';
+}
+
+/**
+ * Sincroniza los orbes de botín: salen del enemigo y vuelan hasta la aliada.
+ * El recurso solo se suma a la aliada cuando el orbe llega (lo hace combat.js).
+ */
+function syncLootOrbs(battle) {
+  const layer = document.getElementById('loot-orb-layer');
+  if (!layer) return;
+  const now = Date.now();
+  const orbs = Array.isArray(battle.orbs) ? battle.orbs : [];
+  const activeIds = new Set(orbs.map((o) => o.id));
+
+  for (const orb of orbs) {
+    if (lootOrbNodes.has(orb.id) || now < orb.startAt) continue;
+    const enemyGrid = document.getElementById('enemy-grid');
+    const allyGrid = document.getElementById('ally-grid');
+    if (!enemyGrid || !allyGrid) continue;
+    const fromEl = enemyGrid.querySelector(`[data-cell-index="${orb.fromPos}"]`);
+    const ally = battle.allies.find((a) => a.charId === orb.toCharId);
+    const toEl = ally ? allyGrid.querySelector(`[data-cell-index="${ally.pos}"]`) : null;
+    if (!fromEl || !toEl) continue;
+
+    const fromRect = fromEl.getBoundingClientRect();
+    const toRect = toEl.getBoundingClientRect();
+    const node = document.createElement('div');
+    node.className = `loot-orb ${orb.kind}`;
+    node.textContent = orb.kind === 'heal' ? '✚' : '✦';
+    node.style.left = `${fromRect.left + fromRect.width / 2}px`;
+    node.style.top = `${fromRect.top + fromRect.height / 2}px`;
+    node.style.transitionDuration = `${Math.max(
+      120,
+      orb.arriveAt - Math.max(orb.startAt, now)
+    )}ms`;
+    layer.appendChild(node);
+    lootOrbNodes.set(orb.id, node);
+
+    requestAnimationFrame(() => {
+      node.style.left = `${toRect.left + toRect.width / 2}px`;
+      node.style.top = `${toRect.top + toRect.height / 2}px`;
+    });
+  }
+
+  for (const [id, node] of [...lootOrbNodes]) {
+    if (!activeIds.has(id)) {
+      node.remove();
+      lootOrbNodes.delete(id);
+    }
+  }
+
+  if (orbs.length > 0) {
+    ensureOrbSyncTicker(battle);
+  }
+}
+
+function ensureOrbSyncTicker(battle) {
+  if (orbSyncTimer !== null) return;
+  orbSyncTimer = setTimeout(() => {
+    orbSyncTimer = null;
+    if (!battle || lastBattleRef !== battle) return;
+    syncLootOrbs(battle);
+  }, 60);
+}
+
+function clearLootOrbs() {
+  for (const node of lootOrbNodes.values()) node.remove();
+  lootOrbNodes.clear();
+  if (orbSyncTimer !== null) {
+    clearTimeout(orbSyncTimer);
+    orbSyncTimer = null;
+  }
+}
+
+/**
+ * Muestra los cut-ins de las definitivas en curso. Varios personajes pueden
+ * aparecer a la vez antes de que se ejecuten sus técnicas.
+ */
+function syncUltimateCutIns(battle) {
+  const layer = document.getElementById('ultimate-cutin-layer');
+  if (!layer) return;
+  const now = Date.now();
+  const list = Array.isArray(battle.cutins) ? battle.cutins : [];
+  const activeIds = new Set(
+    list.filter((c) => c.expiresAt > now).map((c) => c.id)
+  );
+
+  for (const cutin of list) {
+    if (cutin.expiresAt <= now || cutinNodes.has(cutin.id)) continue;
+    const el = document.createElement('div');
+    el.className = 'ultimate-cutin';
+    el.dataset.element = cutin.element;
+    el.innerHTML = `
+      <div class="cutin-avatar">${cutin.avatar}</div>
+      <div class="cutin-info">
+        <strong>${cutin.name}</strong>
+        <small>✨ ${cutin.skillName}</small>
+      </div>
+    `;
+    layer.appendChild(el);
+    cutinNodes.set(cutin.id, el);
+    // Respaldo: retira el cut-in aunque la batalla termine antes de tiempo.
+    setTimeout(() => {
+      el.remove();
+      cutinNodes.delete(cutin.id);
+    }, 3500);
+  }
+
+  for (const [id, el] of [...cutinNodes]) {
+    if (!activeIds.has(id)) {
+      el.remove();
+      cutinNodes.delete(id);
+    }
+  }
+}
+
+function clearUltimateCutIns() {
+  for (const el of cutinNodes.values()) el.remove();
+  cutinNodes.clear();
+}
+
+/**
+ * Limpia los elementos de presentación del combate (cut-ins y cartel del atacante).
+ */
+export function clearCombatPresentation() {
+  clearUltimateCutIns();
+  clearLootOrbs();
+  hpDrainAnims.clear();
+  hpLastShown.clear();
+  if (hpDrainRaf !== null) {
+    cancelAnimationFrame(hpDrainRaf);
+    hpDrainRaf = null;
+  }
+  document.querySelectorAll('.damage-float').forEach((el) => el.remove());
+  const spotlightEl = document.getElementById('combat-spotlight');
+  if (spotlightEl) {
+    spotlightEl.classList.remove('active');
+    spotlightEl.innerHTML = '';
+  }
+  deferredBattleRender = null;
+  lastBattleRef = null;
+  resetBattleCells();
+}
+
+const FX_CLASSES = ['hit-shake', 'hit-flash', 'fusion-burst', 'fusion-state'];
+const BASE_CELL_CLASSES = new Set(['grid-cell', 'enemy-cell']);
+const battleCells = { ally: null, enemy: null };
+
+/**
+ * Crea una sola vez las nueve casillas de un tablero. Cada casilla guarda el
+ * contenedor de efectos, el contenido y su última firma de HTML.
+ */
+function getBattleCells(gridEl, side) {
+  const cached = battleCells[side];
+  if (cached && cached.grid === gridEl && cached.cells.length === 9) return cached.cells;
+
+  gridEl.innerHTML = '';
+  const cells = [];
+  for (let i = 0; i < 9; i++) {
+    const el = document.createElement('div');
+    el.className = side === 'enemy' ? 'grid-cell enemy-cell' : 'grid-cell';
+    el.dataset.cellIndex = String(i);
+
+    const fx = document.createElement('div');
+    fx.className = 'cell-fx-layer';
+    const content = document.createElement('div');
+    content.className = 'cell-content';
+
+    el.appendChild(fx);
+    el.appendChild(content);
+    cells.push({ el, fx, content, sig: '', fxSeq: null });
+    gridEl.appendChild(el);
+  }
+
+  battleCells[side] = { grid: gridEl, cells };
+  return cells;
+}
+
+/** Olvida las casillas guardadas (cambio de batalla o salida del combate). */
+function resetBattleCells() {
+  battleCells.ally = null;
+  battleCells.enemy = null;
+}
+
+/** Cambia el contenido de una casilla solo cuando cambia de verdad. */
+function setCellContent(slot, html) {
+  if (slot.sig === html) return;
+  slot.sig = html;
+  slot.content.innerHTML = html;
+}
+
+/** Aplica solo las clases de estado que cambian, sin reiniciar animaciones. */
+function syncCellClasses(cellEl, wanted) {
+  for (const cls of [...cellEl.classList]) {
+    if (BASE_CELL_CLASSES.has(cls) || FX_CLASSES.includes(cls)) continue;
+    if (!wanted.has(cls)) cellEl.classList.remove(cls);
+  }
+  for (const cls of wanted) {
+    if (!cellEl.classList.contains(cls)) cellEl.classList.add(cls);
+  }
+}
+
+/**
+ * Destello y sacudida de un golpe. Se lanza una vez por impacto (seq), no en
+ * cada repintado, y se retira cuando el efecto caduca.
+ */
+function applyHitFx(cellEl, fx) {
+  const seq = fx ? fx.seq : null;
+  if (cellEl._fxSeq === seq) return;
+  cellEl._fxSeq = seq;
+  for (const cls of FX_CLASSES) cellEl.classList.remove(cls);
+  if (cellEl._fxTimer) {
+    clearTimeout(cellEl._fxTimer);
+    cellEl._fxTimer = null;
+  }
+  if (!fx) return;
+
+  void cellEl.offsetWidth;
+  cellEl.classList.add(fx.fused ? 'fusion-burst' : 'hit-flash');
+  cellEl.classList.add('hit-shake');
+  if (fx.fused) cellEl.classList.add('fusion-state');
+
+  const remaining = Math.max(0, (fx.expiresAt || 0) - Date.now()) + 40;
+  cellEl._fxTimer = setTimeout(() => {
+    cellEl._fxTimer = null;
+    if (lastBattleRef) renderCombatField(lastBattleRef);
+  }, remaining);
+}
+
+/**
+ * Dibuja las explosiones de definitiva y las partículas de botín de una casilla
+ * conservando los nodos ya visibles: no repiten su animación en cada render.
+ */
+function syncCellFxLayer(fxEl, zones, drops) {
+  const keep = new Set();
+
+  for (const zone of zones) {
+    const key = `z${zone.id}`;
+    keep.add(key);
+    if (fxEl.querySelector(`[data-fx="${key}"]`)) continue;
+    const node = document.createElement('div');
+    node.className = 'zone-burst';
+    node.dataset.fx = key;
+    node.dataset.element = zone.element;
+    fxEl.appendChild(node);
+  }
+
+  for (const drop of drops) {
+    const key = `d${drop.id}`;
+    keep.add(key);
+    if (fxEl.querySelector(`[data-fx="${key}"]`)) continue;
+    const node = document.createElement('span');
+    node.className = `loot-drop ${drop.kind}`;
+    node.dataset.fx = key;
+    node.textContent = drop.kind === 'heal' ? '✚' : '✦';
+    const x = Number.isFinite(drop.x) ? drop.x : 20 + ((drop.id * 37) % 60);
+    const y = Number.isFinite(drop.y) ? drop.y : 40 + ((drop.id * 23) % 45);
+    node.style.left = `${x}%`;
+    node.style.top = `${y}%`;
+    fxEl.appendChild(node);
+  }
+
+  for (const node of [...fxEl.children]) {
+    const key = node.dataset.fx;
+    if (!key || !keep.has(key)) node.remove();
+  }
+}
+
+/**
+ * Lanza un número flotante sobre la casilla indicada (daño, curación, SP, carga...).
+ */
+function spawnFloatingText(cellEl, text, kind = 'damage', order = 0, delayMs = 0) {
+  if (!cellEl) return;
+  // La posición se toma de la casilla donde está la unidad en este momento.
+  const rect = cellEl.getBoundingClientRect();
+  const spawn = () => {
+    const el = document.createElement('div');
+    el.className = `damage-float ${kind}`;
+    el.textContent = text;
+    el.style.left = `${rect.left + rect.width / 2}px`;
+    el.style.top = `${rect.top + rect.height * 0.4}px`;
+    el.style.animationDelay = `${order * 60}ms`;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 1700 + order * 60);
+  };
+  if (delayMs > 0) setTimeout(spawn, delayMs);
+  else spawn();
+}
+
+/**
+ * Conecta los controles fieles a Astral Stairways en cada casilla del tablero aliado:
+ * - Clic rápido (< 170ms) -> Ataque Normal (al enemigo marcado o al de enfrente)
+ * - Mantener pulsado (~170ms) -> Muestra opciones "Skill" (arriba) y "Charge" (abajo):
+ *     · Deslizar sobre "Skill" o "Charge" las marca visualmente como seleccionadas.
+ *     · Soltar sobre una opción la ejecuta; volver al personaje cancela sin actuar.
+ * - Mantener pulsado más tiempo (~680ms) sin salir del personaje -> Arrastrar a otra casilla.
+ */
+function attachAstralCellGestures(cellEl, cellIndex, getUnit, getIsResolving) {
+  const HOLD_MENU_MS = 170;
+  const HOLD_DRAG_MS = 680;
+
+  // Las casillas ya no se recrean: se reemplazan los manejadores y se lee el
+  // estado actual de la unidad cada vez que llega un evento.
+  cellEl.onpointerdown = (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    const unit = getUnit();
+    const isResolving = getIsResolving();
+    if (isResolving || activePointerSession) return;
+
+    if (!unit) {
+      cellEl.dataset.emptyPress = '1';
+      return;
+    }
+
+    const cellRect = cellEl.getBoundingClientRect();
+    const session = {
+      mode: 'pending', // 'pending' | 'menu' | 'dragging'
+      hoveredAction: null,
+      dropTargetPos: cellIndex,
+      leftOriginCell: false,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      cellRect,
+      menuTimer: null,
+      dragTimer: null,
+      menuEl: null,
+      skillEl: null,
+      chargeEl: null,
+      ghostEl: null
+    };
+    activePointerSession = session;
+
+    try {
+      cellEl.setPointerCapture?.(e.pointerId);
+    } catch (_) {
+      // Ignorar si el puntero no admite captura
+    }
+
+    const canSkill = !unit.actedThisTurn && unit.sp >= unit.skillCost;
+    const canCharge = !unit.actedThisTurn;
+
+    const openActionMenu = () => {
+      if (activePointerSession !== session || session.mode !== 'pending') return;
+      session.mode = 'menu';
+      cellEl.classList.add('hold-menu-origin');
+
+      const centerX = cellRect.left + cellRect.width / 2;
+      const menuWidth = 164;
+      const clampedLeft = Math.max(8, Math.min(window.innerWidth - menuWidth - 8, centerX - menuWidth / 2));
+      const skillTop = Math.max(8, cellRect.top - 58);
+      const chargeTop = Math.min(window.innerHeight - 58, cellRect.bottom + 8);
+
+      const menuEl = document.createElement('div');
+      menuEl.className = 'astral-hold-overlay';
+
+      const skillEl = document.createElement('div');
+      skillEl.className = `astral-hold-option skill ${canSkill ? '' : 'disabled'}`;
+      skillEl.style.left = `${clampedLeft}px`;
+      skillEl.style.top = `${skillTop}px`;
+      skillEl.style.width = `${menuWidth}px`;
+      skillEl.innerHTML = `
+        <strong>✨ Skill</strong>
+        <small>${canSkill ? `${unit.skillName} (${unit.skillCost} SP)` : unit.actedThisTurn ? 'Ya actuó' : `Falta SP (${unit.sp}/${unit.skillCost})`}</small>
+      `;
+
+      const chargeEl = document.createElement('div');
+      chargeEl.className = `astral-hold-option charge ${canCharge ? '' : 'disabled'}`;
+      chargeEl.style.left = `${clampedLeft}px`;
+      chargeEl.style.top = `${chargeTop}px`;
+      chargeEl.style.width = `${menuWidth}px`;
+      chargeEl.innerHTML = `
+        <strong>🔋 Charge</strong>
+        <small>${canCharge ? (unit.chargeBuff ? 'Mantiene la carga (+50% / -30%)' : '+50% daño y -30% recibido (sin SP)') : 'Ya actuó'}</small>
+      `;
+
+      menuEl.appendChild(skillEl);
+      menuEl.appendChild(chargeEl);
+      document.body.appendChild(menuEl);
+
+      session.menuEl = menuEl;
+      session.skillEl = skillEl;
+      session.chargeEl = chargeEl;
+    };
+    session.openActionMenu = openActionMenu;
+
+    const enterDragMode = () => {
+      if (activePointerSession !== session) return;
+      if (session.hoveredAction !== null || session.leftOriginCell) return;
+      if (!unit.actedThisTurn && session.mode !== 'menu') return;
+
+      session.mode = 'dragging';
+      if (session.menuEl) {
+        session.menuEl.remove();
+        session.menuEl = null;
+      }
+      highlightEnemyPreviewDirect(null);
+      cellEl.classList.remove('hold-menu-origin');
+      cellEl.classList.add('drag-source');
+
+      const ghostEl = document.createElement('div');
+      ghostEl.className = 'astral-drag-ghost';
+      ghostEl.innerHTML = `<span>${unit.avatar}</span><strong>${unit.name}</strong>`;
+      ghostEl.style.left = `${session.lastX}px`;
+      ghostEl.style.top = `${session.lastY}px`;
+      document.body.appendChild(ghostEl);
+      session.ghostEl = ghostEl;
+    };
+
+    if (!unit.actedThisTurn) {
+      session.menuTimer = setTimeout(openActionMenu, HOLD_MENU_MS);
+      session.dragTimer = setTimeout(enterDragMode, HOLD_DRAG_MS);
+    } else {
+      // Si ya actuó este turno, pulsarla no hace nada y solo permite arrastrarla al mantener más tiempo
+      session.dragTimer = setTimeout(enterDragMode, HOLD_DRAG_MS);
+    }
+  };
+
+  cellEl.onpointermove = (e) => {
+    const unit = getUnit();
+    const session = activePointerSession;
+    if (!session) return;
+
+    session.lastX = e.clientX;
+    session.lastY = e.clientY;
+
+    if (!isPointInRect(e.clientX, e.clientY, session.cellRect, 2)) {
+      session.leftOriginCell = true;
+      if (session.dragTimer) {
+        clearTimeout(session.dragTimer);
+        session.dragTimer = null;
+      }
+    }
+
+    if (session.mode === 'menu') {
+      setSessionAction(session, resolveSwipeIntent(session, e.clientX, e.clientY), unit);
+    } else if (session.mode === 'pending') {
+      const intent = resolveSwipeIntent(session, e.clientX, e.clientY);
+      if (intent) {
+        session.openActionMenu?.();
+        if (activePointerSession === session && session.mode === 'menu') {
+          setSessionAction(session, resolveSwipeIntent(session, e.clientX, e.clientY), unit);
+        }
+      }
+    } else if (session.mode === 'dragging') {
+      if (session.ghostEl) {
+        session.ghostEl.style.left = `${e.clientX}px`;
+        session.ghostEl.style.top = `${e.clientY}px`;
+      }
+      const allyCells = document.querySelectorAll('#ally-grid .grid-cell');
+      let foundIdx = null;
+      allyCells.forEach((targetCell, idx) => {
+        const rect = targetCell.getBoundingClientRect();
+        const isHit = isPointInRect(e.clientX, e.clientY, rect, 0);
+        targetCell.classList.toggle('drag-target-hover', isHit && idx !== cellIndex);
+        if (isHit) foundIdx = idx;
+      });
+      session.dropTargetPos = foundIdx;
+    }
+  };
+
+  const finishPointerSession = (e, isCancel = false) => {
+    const unit = getUnit();
+    if (!unit && cellEl.dataset.emptyPress === '1') {
+      delete cellEl.dataset.emptyPress;
+      if (!isCancel) handleAllyCellClick(cellIndex, false);
+      return;
+    }
+
+    const session = activePointerSession;
+    if (!session) return;
+
+    const { mode, dropTargetPos, cellRect } = session;
+    const swipeIntent = resolveSwipeIntent(session, e.clientX, e.clientY);
+    const finalAction = mode === 'menu' ? swipeIntent || session.hoveredAction : swipeIntent;
+
+    if (session.menuTimer) clearTimeout(session.menuTimer);
+    if (session.dragTimer) clearTimeout(session.dragTimer);
+    if (session.menuEl) session.menuEl.remove();
+    if (session.ghostEl) session.ghostEl.remove();
+
+    cellEl.classList.remove('hold-menu-origin', 'drag-source');
+    document.querySelectorAll('#ally-grid .grid-cell').forEach((c) => c.classList.remove('drag-target-hover'));
+    highlightEnemyPreviewDirect(null);
+
+    if (cellEl.hasPointerCapture?.(e.pointerId)) {
+      cellEl.releasePointerCapture(e.pointerId);
+    }
+
+    activePointerSession = null;
+
+    let actionDispatched = false;
+    if (!isCancel) {
+      if (mode === 'pending') {
+        if (!unit.actedThisTurn && finalAction === 'skill') {
+          if (unit.sp >= unit.skillCost) triggerAllyUltimate(unit.charId);
+          actionDispatched = true;
+        } else if (!unit.actedThisTurn && finalAction === 'charge') {
+          performAllyCharge(unit.charId);
+          actionDispatched = true;
+        } else if (!unit.actedThisTurn && isPointInRect(e.clientX, e.clientY, cellRect, 4)) {
+          handleAllyCellClick(cellIndex, false);
+          actionDispatched = true;
+        }
+      } else if (mode === 'menu') {
+        if (finalAction === 'skill') {
+          if (!unit.actedThisTurn && unit.sp >= unit.skillCost) triggerAllyUltimate(unit.charId);
+          actionDispatched = true;
+        } else if (finalAction === 'charge') {
+          if (!unit.actedThisTurn) performAllyCharge(unit.charId);
+          actionDispatched = true;
+        }
+      } else if (mode === 'dragging') {
+        if (dropTargetPos !== null && dropTargetPos !== cellIndex) {
+          moveOrSwapAlly(cellIndex, dropTargetPos);
+          actionDispatched = true;
+        }
+      }
+    }
+
+    if (!actionDispatched && deferredBattleRender) {
+      const pending = deferredBattleRender;
+      deferredBattleRender = null;
+      renderCombatField(pending);
+    } else {
+      deferredBattleRender = null;
+    }
+  };
+
+  cellEl.onpointerup = (e) => finishPointerSession(e, false);
+  cellEl.onpointercancel = (e) => finishPointerSession(e, true);
+}
+
+/**
+ * Renderiza el estado actual de ambos tableros 3x3, HUD de Fusion, SP individual,
+ * colores por elemento y números de daño flotantes.
  */
 export function renderCombatField(battle) {
-  const readyCount = battle.allies.filter((a) => a.hp > 0 && !a.actedThisTurn).length;
-  document.getElementById('combat-turn-indicator').textContent =
-    `Turno ${battle.turn} — Acciones disponibles: ${readyCount}`;
+  if (activePointerSession) {
+    deferredBattleRender = battle;
+    return;
+  }
 
-  // HUD táctico superior (Líder, Fusion y estado de movimiento)
+  if (lastBattleRef !== battle) {
+    lastBattleRef = battle;
+    resetBattleCells();
+    hpDrainAnims.clear();
+    hpLastShown.clear();
+    clearUltimateCutIns();
+    clearLootOrbs();
+  }
+
+  const readyCount = battle.allies.filter((a) => a.hp > 0 && !a.actedThisTurn).length;
+  const isEnemyPhase = battle.phase === 'enemy';
+  const isResolving = Boolean(battle.pendingEndTurn || battle.autoRunning || isEnemyPhase);
+  const pendingCount = battle.pendingStrikes?.length || 0;
+  const now = Date.now();
+
+  const previewRows = battle.lockedTargetEnemyId
+    ? getDamagePreview(battle, battle.lockedTargetEnemyId)
+    : null;
+  const previewByChar = new Map(
+    (previewRows || []).map((row, idx) => [row.charId, { ...row, rank: idx + 1, total: previewRows.length }])
+  );
+  // Enemigo marcado: sirve para mostrar la efectividad de cada tipo en las casillas.
+  const lockedEnemy = battle.lockedTargetEnemyId
+    ? battle.enemies.find((e) => e.id === battle.lockedTargetEnemyId && !e.defeated)
+    : null;
+
+  const waveTag = `Oleada ${battle.waveIndex + 1}/${battle.totalWaves}`;
+  const turnEl = document.getElementById('combat-turn-indicator');
+  if (turnEl) {
+    turnEl.textContent = isEnemyPhase
+      ? `Ronda ${battle.turn} · ${waveTag} — ⚔️ Fase Enemiga`
+      : `Ronda ${battle.turn} · ${waveTag} — 🛡️ Fase del Jugador · Acciones: ${readyCount}`;
+    turnEl.classList.toggle('enemy-phase', isEnemyPhase);
+  }
+
+  const autoBtn = document.getElementById('btn-auto-combat');
+  const endTurnBtn = document.getElementById('btn-end-turn');
+  if (autoBtn) {
+    autoBtn.disabled = Boolean(battle.finishing || battle.clearingWave);
+    autoBtn.classList.toggle('auto-on', Boolean(battle.autoEnabled));
+    autoBtn.textContent = battle.autoEnabled ? '🤖 AUTO: ON' : '🤖 AUTO';
+    autoBtn.title = battle.autoEnabled
+      ? 'El combate se juega solo. Pulsa para desactivarlo.'
+      : 'Juega el combate solo (mueve, sincroniza y usa definitivas) hasta que lo desactives.';
+  }
+  if (endTurnBtn) endTurnBtn.disabled = isResolving;
+
+  // HUD táctico superior (Líder, Fusion y Objetivo fijado)
   const hud = document.getElementById('combat-tactical-hud');
   if (hud) {
+    const inFlightNames = (battle.pendingStrikes || []).map((s) => s.attackerName).join(', ');
+    const lockedEnemy = battle.lockedTargetEnemyId
+      ? battle.enemies.find((e) => e.id === battle.lockedTargetEnemyId)
+      : null;
+
+    let statusHint = lockedEnemy
+      ? `🎯 Objetivo: ${lockedEnemy.name} · ${previewRows?.[0]?.name || '—'} hará el mayor daño (${previewRows?.[0]?.damage || 0})`
+      : '💡 Marca un enemigo para ver quién hará más y menos daño en tu equipo';
+          if (battle.autoEnabled) {
+        statusHint = '🤖 AUTO jugando: movimiento, Fusion y definitivas automáticos';
+    } else if (isEnemyPhase) {
+      statusHint = '⚔️ El enemigo ataca sin aviso previo...';
+    } else if (pendingCount > 0) {
+      statusHint = `⏳ En vuelo (${pendingCount}): ${inFlightNames}`;
+    } else if (battle.selectedAllyPos !== null) {
+      statusHint = '🧭 Selecciona una casilla destino en tu tablero';
+    }
+
+    const orbsInFlight = Array.isArray(battle.orbs) ? battle.orbs.length : 0;
+    const dropsWaiting = Array.isArray(battle.lootDrops) ? battle.lootDrops.length : 0;
+    const pendingLoot = orbsInFlight + dropsWaiting;
+    const hasLoot = pendingLoot > 0;
     hud.innerHTML = `
+      <span class="hud-pill ${battle.waveBanner ? 'wave-banner-pill' : ''}">
+        ${battle.waveBanner || `🌊 <strong>Oleada:</strong> ${battle.waveIndex + 1}/${battle.totalWaves}`}
+      </span>
       <span class="hud-pill">👑 <strong>Líder:</strong> ${battle.leaderSkill ? battle.leaderSkill.desc : 'Ninguna'}</span>
       <span class="hud-pill ${battle.fusionCountThisTurn > 0 ? 'fusion-active' : ''}">
-        💠 <strong>Fusion este turno:</strong> x${battle.fusionCountThisTurn} (Ataca seguido al mismo objetivo)
+        💠 <strong>Fusion:</strong> x${battle.fusionCountThisTurn}
       </span>
-      <span class="hud-pill">
-        ${battle.selectedAllyPos !== null ? '🧭 Selecciona una casilla destino en tu tablero' : '💡 Toca unidad para atacar o usa los controles abajo'}
+      <span class="hud-pill ${hasLoot ? 'loot-pill' : ''}">
+        🎁 <strong>Botín:</strong> ${
+          orbsInFlight > 0
+            ? `${orbsInFlight} partícula(s) volando a tus aliadas`
+            : dropsWaiting > 0
+            ? `${dropsWaiting} partícula(s) esperando el fin del turno`
+            : 'el daño a enemigos lo genera'
+        }
+      </span>
+      <span class="hud-pill ${pendingCount > 0 ? 'casting-pill' : lockedEnemy ? 'target-pill' : ''}">
+        ${statusHint}
       </span>
     `;
   }
@@ -346,35 +1225,54 @@ export function renderCombatField(battle) {
     for (const ally of battle.allies) {
       if (ally.hp <= 0) continue;
       const eff = evaluateEffectiveAllyStats(ally, battle.allies, battle.leaderSkill);
-      const canSpecial = !ally.actedThisTurn && ally.sp >= ally.skillCost;
+      const locked = ally.actedThisTurn || isResolving;
+      const canSpecial = !locked && ally.sp >= ally.skillCost;
+      const canCharge = !locked;
       const spPct = Math.min(100, (ally.sp / ally.maxSp) * 100);
+      const preview = previewByChar.get(ally.charId);
 
       const card = document.createElement('div');
-      card.className = `skill-card-btn ${ally.actedThisTurn ? 'acted' : ''}`;
+      card.className = `skill-card-btn ${ally.actedThisTurn ? 'acted' : ''} ${ally.chargeBuff ? 'is-charging' : ''}`;
+      card.dataset.element = ally.element;
       card.innerHTML = `
-        <div style="display:flex;justify-content:space-between;width:100%;font-size:0.8rem">
-          <strong>${ally.avatar} ${ally.name} <small style="color:#94a3b8">(${eff.colName})</small></strong>
-          <span style="color:#7dd3fc;font-weight:700">SP ${ally.sp}/${ally.maxSp}</span>
+        <div class="skill-card-head">
+          <strong>${ally.avatar} ${ally.name} <small style="color:var(--text-muted)">(${COL_LABELS[eff.colName]})</small></strong>
+          <span class="sp-tag">SP ${ally.sp}/${ally.maxSp}</span>
         </div>
         <div class="energy-bar"><div class="energy-fill" style="width:${spPct}%"></div></div>
-        <div style="font-size:0.7rem;color:var(--text-muted)">
-          ATK ${eff.atk} · DEF ${eff.def} ${eff.terrainActive ? '· <span style="color:#6ee7b7">🏔️ Terreno ON</span>' : ''}
+        <div class="skill-card-meta">
+          ATK ${eff.atk} · DEF ${eff.def} · ${ELEMENT_ICONS[ally.element]} ${ally.element}${eff.terrainActive ? ' · <span style="color:#9cc7a0">🏔️ Terreno</span>' : ''}
+          ${buildEffectivenessMark(ally.element, lockedEnemy)}
         </div>
+        ${
+          ally.chargeBuff
+            ? '<div class="charge-note">🔋 Carga lista: +50% daño · 🛡️ -30% recibido</div>'
+            : ''
+        }
+        ${
+          preview
+            ? `<div class="skill-preview ${preview.rank === 1 ? 'top' : preview.rank === preview.total ? 'low' : ''}">
+                 🎯 ${preview.rank === 1 ? 'MÁS DAÑO' : preview.rank === preview.total ? 'MENOS DAÑO' : `Puesto ${preview.rank}`}: <strong>${preview.damage}</strong>
+               </div>`
+            : ''
+        }
         <div class="skill-card-actions">
-          <button class="mini-action-btn" data-act="normal" ${ally.actedThisTurn ? 'disabled' : ''}>⚔️ Atacar</button>
+          <button class="mini-action-btn" data-act="normal" ${locked ? 'disabled' : ''}>⚔️ Atacar</button>
           <button class="mini-action-btn ${canSpecial ? 'special-ready' : ''}" data-act="special" ${!canSpecial ? 'disabled' : ''}>
             ✨ ${ally.skillName} (${ally.skillCost})
           </button>
-          <button class="mini-action-btn" data-act="charge" ${ally.actedThisTurn ? 'disabled' : ''}>🔋 Charge</button>
-          <button class="mini-action-btn" data-act="move" title="Mover posición">🧭</button>
+          <button class="mini-action-btn charge-btn" data-act="charge" ${!canCharge ? 'disabled' : ''}>🔋 +50%</button>
+          <button class="mini-action-btn" data-act="move" title="Mover posición" ${isResolving ? 'disabled' : ''}>🧭</button>
         </div>
       `;
 
       const specialBtn = card.querySelector('[data-act="special"]');
+      // Solo se iluminan las casillas: no se vuelve a renderizar el panel, para
+      // que el botón no desaparezca bajo el cursor y el clic funcione siempre.
       specialBtn.addEventListener('mouseenter', () => {
-        if (ally.skillPattern !== 'heal_allies') setSkillPreview(ally.skillPattern);
+        if (ally.skillPattern !== 'heal_allies') highlightEnemyPreviewDirect(ally.skillPattern);
       });
-      specialBtn.addEventListener('mouseleave', () => setSkillPreview(null));
+      specialBtn.addEventListener('mouseleave', () => highlightEnemyPreviewDirect(null));
       specialBtn.addEventListener('click', () => triggerAllyUltimate(ally.charId));
 
       card.querySelector('[data-act="normal"]').addEventListener('click', () =>
@@ -393,80 +1291,367 @@ export function renderCombatField(battle) {
 
   const allyGrid = document.getElementById('ally-grid');
   const enemyGrid = document.getElementById('enemy-grid');
-  allyGrid.innerHTML = '';
-  enemyGrid.innerHTML = '';
+  if (!allyGrid || !enemyGrid) return;
 
-  // Render tablero aliado (0..8) con gestos táctiles
+  // Las casillas son permanentes: así una animación no se reinicia en cada render.
+  const allyCells = getBattleCells(allyGrid, 'ally');
+  const enemyCells = getBattleCells(enemyGrid, 'enemy');
+
+  // Render tablero aliado (0..8) con gestos táctiles y roles visuales claros
   for (let i = 0; i < 9; i++) {
-    const cell = document.createElement('div');
-    cell.className = 'grid-cell';
-    if (battle.aoeDangerCells.includes(i)) cell.classList.add('aoe-warning');
-    if (battle.selectedAllyPos === i) cell.classList.add('selected');
+    const slot = allyCells[i];
+    const cell = slot.el;
+    const wanted = new Set();
+    if (battle.selectedAllyPos === i) wanted.add('selected');
 
-    const unit = battle.allies.find((a) => a.pos === i && a.hp > 0);
+    const coords = getGridCoordinates(i);
+    // Se mantiene visible la unidad caída durante su animación de derrota.
+    const unit = battle.allies.find(
+      (a) => a.pos === i && (a.hp > 0 || (a.dyingAt && now - a.dyingAt < DEATH_ANIM_MS))
+    );
+    let hasHitFx = false;
+    let allyFx = null;
     if (unit) {
+      const isDead = unit.hp <= 0;
       const eff = evaluateEffectiveAllyStats(unit, battle.allies, battle.leaderSkill);
-      if (eff.terrainActive) cell.classList.add('terrain-active');
-      const pct = Math.max(0, (unit.hp / unit.maxHp) * 100);
+      const castingStrike = (battle.pendingStrikes || []).find((s) => s.attackerCharId === unit.charId);
+      const isCasting = Boolean(castingStrike);
+      allyFx = battle.recentAllyEffects?.[unit.charId] || null;
+      hasHitFx = Boolean(allyFx && allyFx.expiresAt > now);
 
-      cell.innerHTML = `
-        <span class="element-tag">${ELEMENT_ICONS[unit.element]}</span>
-        ${unit.actedThisTurn ? '<span class="acted-badge">LISTO</span>' : ''}
+      cell.dataset.element = unit.element;
+      if (eff.terrainActive) wanted.add('terrain-active');
+      if (isCasting) wanted.add('casting');
+      if (battle.spotlight?.side === 'ally' && battle.spotlight.key === unit.charId) {
+        wanted.add('unit-acting');
+      }
+      if (battle.enemyTargetCells?.includes(i)) wanted.add('under-attack');
+      if (allyFx?.heal > 0 && hasHitFx) wanted.add('healed');
+      if (unit.chargeBuff) wanted.add('charging');
+      wanted.add(unit.actedThisTurn ? 'unit-acted' : 'unit-ready');
+      if (isDead) {
+        wanted.add('unit-defeated');
+        wanted.add('dying');
+      }
+
+      let topRightBadge = '';
+      if (isCasting && !isDead) {
+        topRightBadge = `<span class="casting-badge">⏳ ${castingStrike.hitTimingMs}ms</span>`;
+      } else if (isDead) {
+        topRightBadge = '<span class="defeat-badge">☠️ DERROTADA</span>';
+      } else if (unit.chargeBuff) {
+        topRightBadge = '<span class="charge-badge">🔋 CARGA</span>';
+      } else if (unit.actedThisTurn) {
+        topRightBadge = '<span class="acted-badge">✓ Actuó</span>';
+      }
+
+      const preview = previewByChar.get(unit.charId);
+      const previewChip = preview
+        ? `<span class="dmg-preview ${
+            preview.rank === 1 ? 'top' : preview.rank === preview.total ? 'low' : ''
+          }" title="Daño normal previsto contra el objetivo marcado">${
+            preview.rank === 1 ? '🔥 MÁS' : preview.rank === preview.total ? '⬇ MENOS' : `#${preview.rank}`
+          } ${preview.damage}</span>`
+        : '';
+
+      const html = `
+        <span class="element-tag" title="${unit.element}">${ELEMENT_ICONS[unit.element]}</span>
+        ${topRightBadge}
+        ${buildEffectivenessMark(unit.element, lockedEnemy, true)}
         <div class="unit-avatar">${unit.avatar}</div>
         <div class="unit-name">${unit.name}</div>
-        <div class="unit-sp-mini">SP ${unit.sp}/${unit.skillCost}</div>
-        <div class="hp-bar"><div class="hp-fill" style="width:${pct}%"></div></div>
+        ${previewChip}
+        <div class="cell-bars">
+          <div class="unit-stat-mini">
+            <span class="hp-value">HP ${unit.hp}/${unit.maxHp}</span>
+            <span style="color:#9fc7e6">SP ${unit.sp}/${unit.maxSp}</span>
+          </div>
+          <div class="hp-bar"><div class="hp-fill"></div></div>
+        </div>
       `;
+      setCellContent(slot, html);
+
+      const allyFillEl = slot.content.querySelector('.hp-fill');
+      const allyHpTextEl = slot.content.querySelector('.hp-value');
+      setHpDrainValue(`a:${unit.charId}`, unit.hp, (value) => {
+        if (allyFillEl) {
+          allyFillEl.style.width = `${Math.max(0, Math.min(100, (value / unit.maxHp) * 100))}%`;
+        }
+        if (allyHpTextEl) {
+          allyHpTextEl.textContent = `HP ${Math.max(0, Math.round(value))}/${unit.maxHp}`;
+        }
+      });
+    } else {
+      delete cell.dataset.element;
+      setCellContent(slot, `<span class="empty-slot-hint">${COL_HINTS[coords.colName]}</span>`);
     }
 
-    attachAstralCellGestures(cell, i, unit);
-    allyGrid.appendChild(cell);
+    syncCellClasses(cell, wanted);
+    applyHitFx(cell, hasHitFx ? allyFx : null);
+    attachAstralCellGestures(
+      cell,
+      i,
+      () => unit && unit.hp > 0 ? unit : null,
+      () => isResolving || Boolean(unit && unit.hp <= 0)
+    );
   }
 
-  // Render tablero enemigo (0..8) incluyendo barra de Overkill
+  // Render tablero enemigo (0..8) incluyendo objetivo fijado, Overkill y feedback de impacto/Fusion
   for (let i = 0; i < 9; i++) {
-    const cell = document.createElement('div');
-    cell.className = 'grid-cell';
+    const slot = enemyCells[i];
+    const cell = slot.el;
+    const wanted = new Set();
     if (battle.previewCells && battle.previewCells.includes(i)) {
-      cell.classList.add('player-target-preview');
+      wanted.add('player-target-preview');
     }
 
-    const enemy = battle.enemies.find(
-      (e) => e.pos === i && (e.hp > 0 || (e.overkillEnabled && !e.overkillCompleted))
+    // Zona de la definitiva en camino: se marca mientras el personaje canaliza.
+    const zoneIncoming = (battle.pendingStrikes || []).some(
+      (s) => s.zoneCells && s.zoneCells.includes(i)
+    );
+    if (zoneIncoming) wanted.add('zone-preview');
+
+    // Zona de impacto de las definitivas: explota aunque la casilla esté vacía.
+    const zoneHere = (Array.isArray(battle.zoneFx) ? battle.zoneFx : []).filter(
+      (z) => z.expiresAt > now && z.cells.includes(i)
     );
 
+    // También se mantiene visible el enemigo derrotado mientras se desvanece.
+    const enemy = battle.enemies.find(
+      (e) => e.pos === i && (!e.defeated || (e.dyingAt && now - e.dyingAt < DEATH_ANIM_MS))
+    );
+
+    // Partículas de HP y SP caídas en esta casilla. Siguen visibles aunque el
+    // enemigo ya haya desaparecido, hasta que se obtienen al cerrar el turno.
+    const cellEnemyIds = new Set(battle.enemies.filter((e) => e.pos === i).map((e) => e.id));
+    const dropsHere = (Array.isArray(battle.lootDrops) ? battle.lootDrops : []).filter(
+      (drop) => cellEnemyIds.has(drop.enemyId)
+    );
+
+    const enemyFx = enemy ? battle.recentEnemyEffects?.[enemy.id] || null : null;
+    const hasFx = Boolean(enemyFx && enemyFx.expiresAt > now);
+
     if (enemy) {
-      const isOverkillPhase = enemy.hp <= 0 && enemy.overkillEnabled && !enemy.overkillCompleted;
-      if (isOverkillPhase) cell.classList.add('overkill-state');
+      const isOverkillPhase = enemy.hp <= 0 && !enemy.defeated;
+      const isDying = Boolean(enemy.defeated);
+      const isOverkillComplete = isOverkillPhase && Boolean(enemy.overkillCompleted);
+      const isLockedTarget = battle.lockedTargetEnemyId === enemy.id;
+      cell.dataset.element = enemy.element;
+      if (isOverkillPhase) wanted.add('overkill-state');
+      if (battle.attackingEnemyId === enemy.id) wanted.add('enemy-acting');
+      if (isOverkillComplete) wanted.add('overkill-complete');
+      if (isLockedTarget) wanted.add('target-locked');
+      if (isDying) {
+        wanted.add('unit-defeated');
+        wanted.add('dying');
+      }
 
-      const pct = isOverkillPhase
-        ? Math.min(100, (enemy.overkillProgress / enemy.overkillMax) * 100)
-        : Math.max(0, (enemy.hp / enemy.maxHp) * 100);
+      // La barra de vida termina de drenar antes de pasar a la de Overkill.
+      const hpDrained = currentDrainValue(`e:${enemy.id}:hp`, enemy.hp) <= 0.5;
+      const showOverkillBar = isOverkillPhase && hpDrained;
+      const barMax = showOverkillBar ? enemy.overkillMax : enemy.maxHp;
+      const barTarget = showOverkillBar ? enemy.overkillProgress : enemy.hp;
+      const barKey = `e:${enemy.id}:${showOverkillBar ? 'ok' : 'hp'}`;
 
-      cell.innerHTML = `
-        <span class="element-tag">${ELEMENT_ICONS[enemy.element]}</span>
+      let enemyTopRight = '';
+      if (isLockedTarget) {
+        enemyTopRight = '<span class="target-lock-badge">🎯 OBJETIVO</span>';
+      } else if (isOverkillComplete) {
+        enemyTopRight = '<span class="overkill-badge">🏆 COMPLETO</span>';
+      } else if (isDying) {
+        enemyTopRight = '<span class="defeat-badge">☠️ DERROTADO</span>';
+      }
+
+      const html = `
+        <span class="element-tag" title="${enemy.element}">${ELEMENT_ICONS[enemy.element]}</span>
+        ${enemyTopRight}
         <div class="unit-avatar">${enemy.avatar}</div>
-        <div class="unit-name">${isOverkillPhase ? '🔥 OVERKILL' : enemy.name}</div>
-        <div class="unit-sp-mini">${isOverkillPhase ? `${enemy.overkillProgress}/${enemy.overkillMax}` : `DEF ${enemy.def}`}</div>
-        <div class="hp-bar"><div class="hp-fill ${isOverkillPhase ? 'overkill' : 'enemy'}" style="width:${pct}%"></div></div>
+        <div class="unit-name">${isOverkillComplete ? '🏆 OVERKILL' : isOverkillPhase ? '🔥 OVERKILL' : enemy.name}</div>
+        <div class="cell-bars">
+          <div class="unit-stat-mini">
+            <span class="hp-value">${
+              isOverkillPhase
+                ? `${enemy.overkillProgress}/${enemy.overkillMax}`
+                : `HP ${enemy.hp}/${enemy.maxHp}`
+            }</span>
+            <span>DEF ${enemy.def}</span>
+          </div>
+          <div class="hp-bar"><div class="hp-fill ${showOverkillBar ? 'overkill' : 'enemy'}"></div></div>
+        </div>
       `;
+      setCellContent(slot, html);
+
+      const enemyFillEl = slot.content.querySelector('.hp-fill');
+      const enemyHpTextEl = slot.content.querySelector('.hp-value');
+      setHpDrainValue(
+        barKey,
+        barTarget,
+        (value) => {
+          if (enemyFillEl) {
+            enemyFillEl.style.width = `${Math.max(0, Math.min(100, (value / barMax) * 100))}%`;
+          }
+          if (enemyHpTextEl) {
+            const shown = Math.max(0, Math.round(value));
+            enemyHpTextEl.textContent = showOverkillBar
+              ? `${shown}/${enemy.overkillMax}`
+              : `HP ${shown}/${enemy.maxHp}`;
+          }
+        },
+        showOverkillBar ? 0 : null
+      );
+
+      cell.onclick = isDying ? null : () => toggleEnemyTargetLock(enemy.id);
+    } else {
+      delete cell.dataset.element;
+      cell.onclick = null;
+      setCellContent(slot, '');
     }
-    enemyGrid.appendChild(cell);
+
+    syncCellClasses(cell, wanted);
+    syncCellFxLayer(slot.fx, zoneHere, dropsHere.slice(0, 18));
+    applyHitFx(cell, hasFx ? enemyFx : null);
+  }
+
+  // Cartel del atacante y cut-ins de definitivas
+  const spotlightEl = document.getElementById('combat-spotlight');
+  if (spotlightEl) {
+    const activeSpotlight = battle.spotlight;
+    if (activeSpotlight) {
+      spotlightEl.classList.add('active');
+      spotlightEl.dataset.side = activeSpotlight.side;
+      spotlightEl.innerHTML = `<span class="spotlight-avatar">${activeSpotlight.avatar || ''}</span><span class="spotlight-text">${activeSpotlight.text}</span>`;
+    } else {
+      spotlightEl.classList.remove('active');
+      spotlightEl.innerHTML = '';
+    }
+  }
+  syncUltimateCutIns(battle);
+  syncLootOrbs(battle);
+
+  // Números flotantes del último impacto
+  const floaters = Array.isArray(battle.floaters) ? battle.floaters : [];
+  if (floaters.length > 0) {
+    battle.floaters = [];
+    floaters.forEach((floater, idx) => {
+      const container = floater.side === 'ally' ? allyGrid : enemyGrid;
+      const cellEl = container.querySelector(`[data-cell-index="${floater.pos}"]`);
+      spawnFloatingText(cellEl, floater.text, floater.kind, 0, floater.delayMs || 0);
+    });
   }
 
   // Render log de combate
   const logContainer = document.getElementById('combat-log');
-  logContainer.innerHTML = battle.logs
-    .map((entry) => `<div class="log-entry">${entry}</div>`)
-    .join('');
+  if (logContainer) {
+    logContainer.innerHTML = battle.logs
+      .map((entry) => `<div class="log-entry">${entry}</div>`)
+      .join('');
+  }
+}
+
+/**
+ * Tarjeta de un resultado de invocación (nueva unidad o duplicado).
+ */
+function gachaResultCard(item) {
+  const c = item.character;
+  const tag = item.isNew
+    ? '✨ ¡NUEVA!'
+    : item.gems > 0
+    ? `♻️ Ya al máximo: +${item.gems} 💎`
+    : `♻️ +${item.shards} 🧩`;
+  const hearts = item.hearts || 0;
+  return `
+    <div class="char-card" data-element="${c.element}">
+      <div class="char-card-top">
+        <span class="rarity-badge rarity-${c.rarity}">${c.rarity}</span>
+        <small>${ELEMENT_ICONS[c.element]} ${c.element}</small>
+      </div>
+      <div class="char-portrait">${c.avatar}</div>
+      <strong>${c.name}</strong>
+      <small>${c.title}</small>
+      <small class="gacha-result-tag">${tag}</small>
+      <small class="gacha-hearts-tag">+${hearts} 💗</small>
+    </div>`;
+}
+
+/**
+ * Presenta los personajes de uno en uno. Pulsar la pantalla avanza; el botón
+ * Saltar lleva directamente al resumen final.
+ */
+export function playGachaReveal(results, onDone) {
+  const layer = document.getElementById('gacha-reveal-layer');
+  if (!layer || !Array.isArray(results) || results.length === 0) {
+    if (onDone) onDone();
+    return;
+  }
+
+  let index = 0;
+
+  const finish = () => {
+    layer.classList.add('hidden');
+    layer.innerHTML = '';
+    layer.onclick = null;
+    playModalClose();
+    if (onDone) onDone();
+  };
+
+  const showSummary = () => {
+    playLoot();
+    layer.onclick = null;
+    layer.innerHTML = `
+      <div class="gacha-reveal-summary">
+        <h3>Resumen de la invocación</h3>
+        <div class="gacha-results-grid compact">${results.map(gachaResultCard).join('')}</div>
+        <button class="btn-primary" data-close>Continuar</button>
+      </div>`;
+    layer.querySelector('[data-close]').onclick = finish;
+  };
+
+  const advance = () => {
+    index += 1;
+    if (index >= results.length) showSummary();
+    else showStep();
+  };
+
+  function showStep() {
+    const item = results[index];
+    const c = item.character;
+    playRarity(c.rarity);
+    const tag = item.isNew
+      ? '✨ ¡NUEVA!'
+      : item.gems > 0
+      ? `♻️ Ya al máximo: +${item.gems} 💎`
+      : `♻️ +${item.shards} 🧩`;
+
+    layer.innerHTML = `
+      <button class="gacha-skip" type="button">Saltar ⏭</button>
+      <div class="gacha-reveal-card" data-element="${c.element}">
+        <span class="rarity-badge rarity-${c.rarity}">${c.rarity}</span>
+        <div class="gacha-reveal-avatar">${c.avatar}</div>
+        <strong class="gacha-reveal-name">${c.name}</strong>
+        <span class="gacha-reveal-type">${ELEMENT_ICONS[c.element]} ${c.element}</span>
+        <span class="gacha-reveal-tag">${tag}</span>
+        <span class="gacha-reveal-hearts">+${item.hearts || 0} 💗 Corazones</span>
+        <small class="gacha-reveal-hint">${index + 1}/${results.length} · Pulsa para continuar</small>
+      </div>`;
+
+    layer.querySelector('.gacha-skip').onclick = (e) => {
+      e.stopPropagation();
+      showSummary();
+    };
+    layer.onclick = advance;
+  }
+
+  layer.classList.remove('hidden');
+  showStep();
 }
 
 /**
  * Muestra una ventana modal limpia (sin usar alert/confirm nativos).
  */
-export function showModal(title, bodyHtml) {
+export function showModal(title, bodyHtml, variant = '') {
   const overlay = document.getElementById('modal-overlay');
   const box = document.getElementById('modal-content');
+  box.className = variant ? `modal-box ${variant}` : 'modal-box';
   box.innerHTML = `
     <div class="modal-header">
       <h3>${title}</h3>
@@ -475,7 +1660,22 @@ export function showModal(title, bodyHtml) {
     <div>${bodyHtml}</div>
   `;
   overlay.classList.remove('hidden');
-  document.getElementById('btn-close-modal').addEventListener('click', () => {
+  playModalOpen();
+
+  const closeModal = () => {
     overlay.classList.add('hidden');
-  });
+    playModalClose();
+    overlay.removeEventListener('click', onBackdropClick);
+    document.removeEventListener('keydown', onEscapeKey);
+  };
+  const onBackdropClick = (e) => {
+    if (e.target === overlay) closeModal();
+  };
+  const onEscapeKey = (e) => {
+    if (e.key === 'Escape') closeModal();
+  };
+
+  document.getElementById('btn-close-modal').addEventListener('click', closeModal);
+  overlay.addEventListener('click', onBackdropClick);
+  document.addEventListener('keydown', onEscapeKey);
 }

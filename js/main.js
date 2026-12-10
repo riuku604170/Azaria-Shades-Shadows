@@ -4,22 +4,46 @@
  * los eventos de combate (Fase, Auto), invocación gacha y guardado de partida.
  */
 
-import { resetState, exportSaveToFile, importSaveFromFile } from './state.js';
-import { startBattle, executeEndTurn, runAutoTurn } from './combat.js';
-import { performGachaPull } from './gacha.js';
+import { resetState, exportSaveToFile, importSaveFromFile } from './state.js?v=2026-12-10c';
+import { startBattle, executeEndTurn, toggleAuto, abortBattle } from './combat.js?v=2026-12-10c';
+import {
+  performGachaPull,
+  getGachaRates,
+  getGachaHistory,
+  SINGLE_COST,
+  TEN_COST,
+  PITY_LIMIT,
+  SR_PITY_LIMIT,
+  BASE_RATES,
+  RARITY_ORDER,
+  HEARTS_BY_RARITY
+} from './gacha.js?v=2026-12-10c';
+import { unlockAudio, toggleSound, isSoundEnabled, playUiClick, playGachaPull, playNav, playError } from './sfx.js?v=2026-12-10c';
+import { renderGuideScreen } from './guide.js?v=2026-12-10c';
 import {
   updateTopBar,
   renderLobbySecretary,
   renderRoster,
   renderIntimacyScreen,
   renderCombatField,
+  clearCombatPresentation,
+  playGachaReveal,
   showModal
-} from './ui.js';
+} from './ui.js?v=2026-12-10c';
 
 /**
  * Cambia de pantalla activa y actualiza su contenido.
  */
 function navigateTo(screenName) {
+  playNav();
+  if (screenName !== 'combat') {
+    abortBattle();
+    clearCombatPresentation();
+  }
+
+  // El combate ocupa la pantalla completa del ordenador (sin deslizar la página)
+  document.body.classList.toggle('combat-active', screenName === 'combat');
+
   document.querySelectorAll('.screen').forEach((s) => s.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach((b) => {
     b.classList.toggle('active', b.dataset.nav === screenName);
@@ -33,18 +57,19 @@ function navigateTo(screenName) {
   if (screenName === 'home') renderLobbySecretary();
   if (screenName === 'roster') renderRoster();
   if (screenName === 'intimacy') renderIntimacyScreen();
+  if (screenName === 'guide') renderGuideScreen();
   if (screenName === 'combat') {
     startBattle(renderCombatField, (victory, overkillBonus) => {
       updateTopBar();
       const rewardHtml = overkillBonus
-        ? '<p>Has despejado el sector y completado <strong>🔥 OVERKILL</strong>.<br><strong>Recompensas Mejoradas:</strong> +750 🪙 Oro, +250 💎 Cristales, +10 💗 Esencia.</p>'
-        : '<p>Has despejado el sector.<br><strong>Recompensas:</strong> +450 🪙 Oro, +150 💎 Cristales, +5 💗 Esencia.</p>';
+        ? '<p>Has despejado el sector y completaste una barra de <strong>🔥 OVERKILL</strong>. El botín extra ya se repartió entre tu equipo.<br><strong>Recompensas:</strong> +450 💰 Oro, +150 💎 Cristales, +5 💗 Esencia.</p>'
+        : '<p>Has despejado el sector.<br><strong>Recompensas:</strong> +450 💰 Oro, +150 💎 Cristales, +5 💗 Esencia.</p>';
 
       showModal(
         victory ? '¡Victoria en el Plano Astral!' : 'Retirada Táctica',
         victory
           ? rewardHtml
-          : '<p>Tus unidades han caído. Usa Charge, sincroniza ataques para activar Fusion y esquiva las zonas rojas.</p>'
+          : '<p>Tus unidades han caído. Usa Charge para reducir el daño y sincroniza ataques para activar Fusion.</p>'
       );
       navigateTo('home');
     });
@@ -55,8 +80,28 @@ function navigateTo(screenName) {
  * Inicializa todos los listeners al cargar el DOM.
  */
 document.addEventListener('DOMContentLoaded', () => {
-  updateTopBar();
-  renderLobbySecretary();
+  // Un fallo al pintar la pantalla no debe dejar sin eventos al resto de botones.
+  try {
+    updateTopBar();
+    renderLobbySecretary();
+  } catch (err) {
+    console.error('No se pudo pintar la pantalla de inicio:', err);
+  }
+
+  // El audio del navegador necesita un primer gesto del usuario
+  document.addEventListener('pointerdown', unlockAudio, { once: true });
+
+  const soundBtn = document.getElementById('btn-sound-toggle');
+  const refreshSoundBtn = () => {
+    if (!soundBtn) return;    soundBtn.textContent = isSoundEnabled() ? '🔊 Sonido' : '🔇 Silenciado';
+  };
+  refreshSoundBtn();
+  if (soundBtn) {
+    soundBtn.addEventListener('click', () => {
+      toggleSound();
+      refreshSoundBtn();
+    });
+  }
 
   // Navegación desde barra inferior y tarjetas del lobby
   document.querySelectorAll('[data-nav]').forEach((el) => {
@@ -65,39 +110,172 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Controles de combate
   document.getElementById('btn-end-turn').addEventListener('click', executeEndTurn);
-  document.getElementById('btn-auto-combat').addEventListener('click', runAutoTurn);
-  document.getElementById('btn-flee-combat').addEventListener('click', () => navigateTo('home'));
+  document.getElementById('btn-auto-combat').addEventListener('click', toggleAuto);
+
+  // Pantalla completa real (F11 o el botón del cabecero de combate)
+  const fullscreenBtn = document.getElementById('btn-fullscreen');
+  if (fullscreenBtn) {
+    fullscreenBtn.addEventListener('click', async () => {
+      try {
+        if (!document.fullscreenElement) {
+          await document.documentElement.requestFullscreen();
+        } else {
+          await document.exitFullscreen();
+        }
+      } catch (err) {
+        showModal(
+          'Pantalla completa',
+          '<p>Tu navegador no permite la pantalla completa automática. Pulsa <strong>F11</strong>.</p>'
+        );
+      }
+    });
+
+    document.addEventListener('fullscreenchange', () => {
+      fullscreenBtn.textContent = document.fullscreenElement
+        ? '⛶ Salir de pantalla completa'
+        : '⛶ Pantalla completa';
+    });
+  }
+  document.getElementById('btn-flee-combat').addEventListener('click', () => {
+    abortBattle();
+    navigateTo('home');
+  });
 
   // Controles de Gacha
   const handlePull = (count) => {
-    const res = performGachaPull(count);
+    var res = performGachaPull(count);
     if (!res.ok) {
+      playError();
       showModal('Cristales insuficientes', `<p>${res.error}</p>`);
       return;
     }
+    playGachaPull();
     updateTopBar();
-    const resultsContainer = document.getElementById('gacha-results');
-    resultsContainer.innerHTML = res.results
-      .map(
-        (item) => `
-        <div class="char-card">
-          <div class="char-card-top">
-            <span class="rarity-badge rarity-${item.character.rarity}">${item.character.rarity}</span>
-            <small>${item.isNew ? '✨ ¡NUEVA!' : '♻️ Duplicado (+Fragmentos)'}</small>
-          </div>
-          <div class="char-portrait">${item.character.avatar}</div>
-          <strong>${item.character.name}</strong>
-          <small>${item.character.title}</small>
-        </div>`
-      )
-      .join('');
+    playGachaReveal(res.results, updateTopBar);
   };
 
   document.getElementById('btn-pull-1').addEventListener('click', () => handlePull(1));
   document.getElementById('btn-pull-10').addEventListener('click', () => handlePull(10));
 
+  // Panel único del banner con dos pestañas: Reglas e Historial.
+  const buildRulesTab = () => {
+    const chances = new Map(getGachaRates().map((r) => [r.character.id, r.chance]));
+    const groups = RARITY_ORDER.map((rarity) => {
+      const chars = getGachaRates()
+        .map((r) => r.character)
+        .filter((c) => c.rarity === rarity);
+      const rows = chars
+        .map(
+          (c) => `
+          <div class="gacha-rate-row" data-element="${c.element}">
+            <strong>${c.avatar} ${c.name}</strong>
+            <span class="gacha-rate-type">${c.element}</span>
+            <span class="gacha-rate-pct">${(chances.get(c.id) || 0).toFixed(2)}%</span>
+          </div>`
+        )
+        .join('');
+      return `
+        <section class="gacha-rarity-group">
+          <h4 class="gacha-rarity-head">
+            <span class="rarity-badge rarity-${rarity}">${rarity}</span>
+            <span>${BASE_RATES[rarity]}% por tirada · +${HEARTS_BY_RARITY[rarity]} 💗</span>
+          </h4>
+          <div class="gacha-rates">${rows}</div>
+        </section>`;
+    }).join('');
+
+    return `
+      <ul class="gacha-rules">
+        <li>Coste: <strong>${SINGLE_COST} 💎</strong> por 1 invocación y <strong>${TEN_COST} 💎</strong> por 10.</li>
+        <li>Probabilidades: <strong>SSR 5%</strong> · <strong>SR 20%</strong> · <strong>R 75%</strong>.</li>
+        <li>Pity: la tirada <strong>${PITY_LIMIT}</strong> sin SSR garantiza una SSR y reinicia el contador.</li>
+        <li>Mini-pity: dentro de cada <strong>${SR_PITY_LIMIT}</strong> tiradas seguidas hay al menos un <strong>SR</strong> asegurado.</li>
+        <li>Cada tirada es independiente: un personaje puede volver a salir en la misma tirada múltiple.</li>
+        <li>Cada invocación da <strong>Corazones</strong> según su rareza, sea nueva o repetida: R +5 💗, SR +10 💗 y SSR +15 💗.</li>
+        <li>Los duplicados dan además <strong>Fragmentos de Ascensión</strong>. Si el personaje ya está al máximo, o ya tiene los fragmentos para llegar, devuelve <strong>Gemas</strong>.</li>
+      </ul>
+      <div class="gacha-rarity-groups">${groups}</div>`;
+  };
+
+  const buildHistoryTab = () => {
+    const pulls = getGachaHistory();
+    if (pulls.length === 0) {
+      return '<p class="gacha-empty">Todavía no has invocado en este banner.</p>';
+    }
+    return pulls
+      .map((pull) => {
+        const shards = pull.results.reduce((n, r) => n + (r.shards || 0), 0);
+        const gems = pull.results.reduce((n, r) => n + (r.gems || 0), 0);
+        const hearts = pull.results.reduce((n, r) => n + (r.hearts || 0), 0);
+        const date = new Date(pull.at).toLocaleString('es-ES', {
+          day: '2-digit',
+          month: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit'
+        });
+        const chips = pull.results
+          .map((r) => {
+            const extra = r.isNew
+              ? '✨ Nueva'
+              : r.gems > 0
+              ? `+${r.gems} 💎`
+              : `+${r.shards} 🧩`;
+            return `<span class="gacha-history-chip" data-element="${r.element}">
+              <span class="rarity-badge rarity-${r.rarity}">${r.rarity}</span>
+              <strong>${r.name}</strong>
+              <small>${extra} · +${r.hearts || 0} 💗</small>
+            </span>`;
+          })
+          .join('');
+        return `<section class="gacha-history-pull">
+          <header class="gacha-history-pull-head">
+            <strong>Tirada x${pull.count}</strong>
+            <small>${date}</small>
+            <span class="gacha-history-totals">+${hearts} 💗${shards ? ` · +${shards} 🧩` : ''}${gems ? ` · +${gems} 💎` : ''}</span>
+          </header>
+          <div class="gacha-history-chars">${chips}</div>
+        </section>`;
+      })
+      .join('');
+  };
+
+  const openGachaPanel = (activeTab = 'rules') => {
+    showModal(
+      '✨ Banner Estelar: Ecos del Crepúsculo',
+      `<div class="gacha-panel">
+        <div class="gacha-tabs" role="tablist">
+          <button class="gacha-tab" type="button" data-tab="rules">ℹ️ Reglas</button>
+          <button class="gacha-tab" type="button" data-tab="history">🕘 Historial</button>
+        </div>
+        <div class="gacha-tab-body" data-body="rules">${buildRulesTab()}</div>
+        <div class="gacha-tab-body" data-body="history">${buildHistoryTab()}</div>
+      </div>`,
+      'modal-wide'
+    );
+
+    const box = document.getElementById('modal-content');
+    const tabs = box.querySelectorAll('.gacha-tab');
+    const bodies = box.querySelectorAll('.gacha-tab-body');
+    const selectTab = (name) => {
+      tabs.forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
+      bodies.forEach((b) => b.classList.toggle('hidden', b.dataset.body !== name));
+    };
+    tabs.forEach((t) =>
+      t.addEventListener('click', () => {
+        playUiClick();
+        selectTab(t.dataset.tab);
+      })
+    );
+    selectTab(activeTab);
+  };
+
+  document.getElementById('btn-gacha-info').addEventListener('click', () => openGachaPanel('rules'));
+  document.getElementById('btn-gacha-history').addEventListener('click', () => openGachaPanel('history'));
   // Exportar / Importar / Reiniciar guardado
-  document.getElementById('btn-export-save').addEventListener('click', exportSaveToFile);
+  document.getElementById('btn-export-save').addEventListener('click', () => {
+    playUiClick();
+    exportSaveToFile();
+  });
 
   document.getElementById('input-import-save').addEventListener('change', async (e) => {
     const file = e.target.files[0];
@@ -109,6 +287,8 @@ document.addEventListener('DOMContentLoaded', () => {
       showModal('Partida cargada', '<p>Tu progreso se ha restaurado correctamente.</p>');
     } catch (err) {
       showModal('Error al importar', `<p>${err.message}</p>`);
+    } finally {
+      e.target.value = '';
     }
   });
 
