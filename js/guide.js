@@ -4,7 +4,7 @@
  * (oleadas, prioridad de objetivos, SP máximo = coste, AUTO, intimidad hasta 5).
  */
 
-import { CHARACTER_POOL, ELEMENT_ICONS, MAX_INTIMACY_LEVEL } from './data-characters.js?v=2026-12-11n';
+import { CHARACTER_POOL, ELEMENT_ICONS, MAX_INTIMACY_LEVEL } from './data-characters.js?v=2026-12-11z2';
 
 let activeGuideTab = 'combat';
 
@@ -106,7 +106,7 @@ function renderWavesChapter() {
       </div>
 
       <div class="guide-card">
-        <h4>🌊 Las 3 oleadas del sector</h4>
+        <h4>🌊 Las 3 oleadas de cada nivel</h4>
         <div class="guide-timeline">
           <div class="timeline-step">
             <span class="tl-time">Oleada 1</span>
@@ -126,6 +126,7 @@ function renderWavesChapter() {
             <small>Jefe con 1.150 HP protegido por dos secuaces.</small>
           </div>
         </div>
+        <p class="guide-note">⚔️ Hay <strong>5 niveles</strong> y cada uno tiene sus 3 oleadas. La vida, el ataque y la defensa enemigos suben con el nivel. Las tarjetas de arriba son el ejemplo del Nivel 1.</p>
         <p class="guide-p">Al limpiar una oleada aparece un cartel de <strong>“Oleada superada”</strong>, terminan de llegar los orbes de botín y, tras una pausa, entra la siguiente. El botín de cada oleada se conserva; no necesitas llegar al jefe con el equipo herido.</p>
         <p class="guide-note">🛡️ Si quedan enemigos en <strong>Overkill</strong>, la oleada no termina hasta que desaparecen.</p>
       </div>
@@ -187,7 +188,7 @@ function renderFusionChapter() {
             <li>Al llegar a 0 HP el enemigo no desaparece: entra en <strong>OVERKILL</strong> con una barra roja/dorada.</li>
             <li>Cada golpe en esa ventana llena la barra y genera el <strong>doble de botín</strong>.</li>
             <li>La barra marca el <strong>límite de botín</strong> del enemigo. Cuando se llena, ya no se obtienen más recursos de él.</li>
-            <li>Si no recibe daño durante unos instantes, desaparece. Recompensas de victoria: +450 💰, +150 💎, +5 💗.</li>
+            <li>Si no recibe daño durante unos instantes, desaparece. Recompensas de victoria: según el nivel, de +250 💰, +60 💎 y +2 💗 a +1.000 💰, +220 💎 y +8 💗.</li>
           </ul>
         </div>
 

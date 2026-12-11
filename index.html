@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Azaria Shades &amp; Shadows | RPG Táctico 3x3</title>
   <!-- Hojas de estilo separadas por responsabilidad -->
-  <link rel="stylesheet" href="css/main.css?v=2026-12-11n" />
-  <link rel="stylesheet" href="css/combat.css?v=2026-12-11n" />
-  <link rel="stylesheet" href="css/ui-screens.css?v=2026-12-11n" />
-  <link rel="stylesheet" href="css/modals.css?v=2026-12-11n" />
+  <link rel="stylesheet" href="css/main.css?v=2026-12-11z2" />
+  <link rel="stylesheet" href="css/combat.css?v=2026-12-11z2" />
+  <link rel="stylesheet" href="css/ui-screens.css?v=2026-12-11z2" />
+  <link rel="stylesheet" href="css/modals.css?v=2026-12-11z2" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -92,6 +92,10 @@
 
       <!-- PANTALLA 2: COMBATE TÁCTICO 3x3 (ASTRAL STAIRWAYS SPEC) -->
       <section id="screen-combat" class="screen">
+        <!-- Lista de niveles: aparece antes de cada batalla -->
+        <div id="combat-stage-select" class="combat-stage-select hidden"></div>
+
+        <div id="combat-battle-view" class="combat-battle-view">
         <div class="combat-header">
           <div>
             <h2 id="combat-stage-title">Sector 1-1: Umbral de Ceniza</h2>
@@ -147,16 +151,20 @@
           </div>
         </div>
 
-        <!-- Panel inferior de mando: Tarjetas de escuadrón y Crónica de batalla -->
+        <!-- Panel inferior de mando: solo las Órdenes del Escuadrón a todo el ancho.
+             La Crónica vive en un desplegable que no ocupa sitio. -->
         <div class="combat-bottom-deck">
           <div class="deck-panel">
-            <h4 class="deck-title">📜 Órdenes del Escuadrón</h4>
+            <div class="deck-title-row">
+              <h4 class="deck-title">📜 Órdenes del Escuadrón</h4>
+              <details id="combat-log-drawer" class="combat-log-drawer">
+                <summary>🪶 Crónica de Batalla</summary>
+                <div id="combat-log" class="combat-log"></div>
+              </details>
+            </div>
             <div id="combat-skills-bar" class="combat-skills-bar"></div>
           </div>
-          <div class="combat-center-panel">
-            <h4 class="deck-title">🪶 Crónica de Batalla</h4>
-            <div id="combat-log" class="combat-log"></div>
-          </div>
+        </div>
         </div>
       </section>
 
@@ -203,6 +211,7 @@
         <div class="section-header">
           <h2>📜 Códice del Comandante — Guía Completa</h2>
           <p>Manual ilustrado con todas las mecánicas de combate 3×3, sincronización Fusion, Gacha, progresión y vínculos.</p>
+          <button id="btn-start-tutorial" class="btn-primary btn-tutorial-start" type="button">🎓 Empezar tutorial guiado</button>
         </div>
         <div id="guide-container"></div>
       </section>
@@ -236,6 +245,6 @@
   </div>
 
   <!-- Punto de entrada modular -->
-  <script type="module" src="js/main.js?v=2026-12-11n"></script>
+  <script type="module" src="js/main.js?v=2026-12-11z2"></script>
 </body>
 </html>

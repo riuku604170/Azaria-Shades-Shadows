@@ -4,8 +4,21 @@
  * los eventos de combate (Fase, Auto), invocación gacha y guardado de partida.
  */
 
-import { resetState, exportSaveToFile, importSaveFromFile } from './state.js?v=2026-12-11n';
-import { startBattle, executeEndTurn, toggleAuto, abortBattle } from './combat.js?v=2026-12-11n';
+import {
+  resetState,
+  exportSaveToFile,
+  importSaveFromFile,
+  getActiveTeamMembers,
+  ensureActiveTeamNotEmpty
+} from './state.js?v=2026-12-11z2';
+import {
+  startBattle,
+  startTutorialBattle,
+  executeEndTurn,
+  toggleAuto,
+  abortBattle,
+  STAGE_LEVELS
+} from './combat.js?v=2026-12-11z2';
 import {
   performGachaPull,
   getGachaRates,
@@ -17,9 +30,10 @@ import {
   BASE_RATES,
   RARITY_ORDER,
   HEARTS_BY_RARITY
-} from './gacha.js?v=2026-12-11n';
-import { unlockAudio, toggleSound, isSoundEnabled, playUiClick, playGachaPull, playNav, playError } from './sfx.js?v=2026-12-11n';
-import { renderGuideScreen } from './guide.js?v=2026-12-11n';
+} from './gacha.js?v=2026-12-11z2';
+import { unlockAudio, toggleSound, isSoundEnabled, playUiClick, playGachaPull, playNav, playError } from './sfx.js?v=2026-12-11z2';
+import { renderGuideScreen } from './guide.js?v=2026-12-11z2';
+import { startTutorial } from './tutorial.js?v=2026-12-11z2';
 import {
   updateTopBar,
   renderLobbySecretary,
@@ -27,15 +41,66 @@ import {
   renderIntimacyScreen,
   renderCombatField,
   clearCombatPresentation,
+  renderStageSelect,
   playGachaReveal,
   showModal
-} from './ui.js?v=2026-12-11n';
+} from './ui.js?v=2026-12-11z2';
+
+let currentScreenName = 'home';
+
+/**
+ * Muestra la lista de niveles o el tablero de combate.
+ */
+function setCombatView(mode) {
+  const stage = document.getElementById('combat-stage-select');
+  const battle = document.getElementById('combat-battle-view');
+  if (stage) stage.classList.toggle('hidden', mode !== 'stage');
+  if (battle) battle.classList.toggle('hidden', mode !== 'battle');
+}
+
+/**
+ * Cierra el combate de un nivel y entrega sus recompensas.
+ */
+function finishLevel(levelIndex, victory, overkillBonus) {
+  updateTopBar();
+  const level = STAGE_LEVELS[levelIndex] || STAGE_LEVELS[0];
+  const reward = level.reward;
+  const rewardHtml = victory
+    ? `<p>Nivel <strong>${level.name}</strong> superado.${overkillBonus ? ' Completaste una barra de <strong>🔥 OVERKILL</strong> y su botín extra ya se repartió.' : ''}</p>
+       <p><strong>Recompensas:</strong> +${reward.gold} 💰 Oro, +${reward.gems} 💎 Cristales, +${reward.essence} 💗 Esencia.</p>`
+    : '<p>Tus unidades han caído. Sube su nivel en el Cuartel o sube la afinidad en Vínculos y vuelve a intentarlo.</p>';
+
+  showModal(victory ? '¡Victoria en el Plano Astral!' : 'Retirada Táctica', rewardHtml);
+  navigateTo('home');
+}
+
+/**
+ * Arranca un nivel concreto del combate.
+ */
+function startLevel(levelIndex) {
+  if (getActiveTeamMembers().length === 0) {
+    showModal('Equipo vacío', '<p>Tu equipo activo no tiene unidades. Entra en el Cuartel y despliega al menos una.</p>');
+    return;
+  }
+  setCombatView('battle');
+  startBattle(
+    renderCombatField,
+    (victory, overkillBonus) => finishLevel(levelIndex, victory, overkillBonus),
+    { levelIndex }
+  );
+}
 
 /**
  * Cambia de pantalla activa y actualiza su contenido.
  */
-function navigateTo(screenName) {
+function navigateTo(screenName, options = {}) {
   playNav();
+
+  // Al salir del Cuartel, un equipo vacío devuelve al último equipo lleno.
+  if (currentScreenName === 'roster' && screenName !== 'roster') {
+    ensureActiveTeamNotEmpty();
+  }
+
   if (screenName !== 'combat') {
     abortBattle();
     clearCombatPresentation();
@@ -52,6 +117,7 @@ function navigateTo(screenName) {
   const target = document.getElementById(`screen-${screenName}`);
   if (target) target.classList.add('active');
 
+  currentScreenName = screenName;
   updateTopBar();
 
   if (screenName === 'home') renderLobbySecretary();
@@ -59,20 +125,16 @@ function navigateTo(screenName) {
   if (screenName === 'intimacy') renderIntimacyScreen();
   if (screenName === 'guide') renderGuideScreen();
   if (screenName === 'combat') {
-    startBattle(renderCombatField, (victory, overkillBonus) => {
-      updateTopBar();
-      const rewardHtml = overkillBonus
-        ? '<p>Has despejado el sector y completaste una barra de <strong>🔥 OVERKILL</strong>. El botín extra ya se repartió entre tu equipo.<br><strong>Recompensas:</strong> +450 💰 Oro, +150 💎 Cristales, +5 💗 Esencia.</p>'
-        : '<p>Has despejado el sector.<br><strong>Recompensas:</strong> +450 💰 Oro, +150 💎 Cristales, +5 💗 Esencia.</p>';
-
-      showModal(
-        victory ? '¡Victoria en el Plano Astral!' : 'Retirada Táctica',
-        victory
-          ? rewardHtml
-          : '<p>Tus unidades han caído. Usa Charge para reducir el daño y sincroniza ataques para activar Fusion.</p>'
-      );
-      navigateTo('home');
-    });
+    if (options.tutorial) {
+      // El tutorial juega su propia batalla de práctica, sin lista de niveles.
+      abortBattle();
+      setCombatView('battle');
+      startTutorialBattle(renderCombatField, () => {});
+    } else {
+      abortBattle();
+      setCombatView('stage');
+      renderStageSelect(startLevel);
+    }
   }
 }
 
@@ -107,6 +169,17 @@ document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('[data-nav]').forEach((el) => {
     el.addEventListener('click', () => navigateTo(el.dataset.nav));
   });
+
+  // Tutorial guiado lanzado desde la Guía
+  const tutorialBtn = document.getElementById('btn-start-tutorial');
+  if (tutorialBtn) {
+    tutorialBtn.addEventListener('click', () =>
+      startTutorial({
+        navigate: navigateTo,
+        startBattle: () => navigateTo('combat', { tutorial: true })
+      })
+    );
+  }
 
   // Controles de combate
   document.getElementById('btn-end-turn').addEventListener('click', executeEndTurn);

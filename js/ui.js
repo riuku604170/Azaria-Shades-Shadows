@@ -5,7 +5,21 @@
  * SP individual, Fusion, daño flotante, colores por elemento y vista previa de daño.
  */
 
-import { getState, saveState } from './state.js?v=2026-12-11n';
+import {
+  getState,
+  TEAM_COUNT,
+  getTeams,
+  getActiveTeam,
+  getActiveTeamIndex,
+  getActiveTeamMembers,
+  getActiveTeamLeaderId,
+  getUnitGridPos,
+  countTeamMembers,
+  setActiveTeam,
+  setTeamLeader,
+  deployUnit,
+  undeployUnit
+} from './state.js?v=2026-12-11z2';
 import {
   getCharacterTemplate,
   getGridCoordinates,
@@ -13,7 +27,7 @@ import {
   ELEMENT_ICONS,
   ELEMENT_COLORS,
   MAX_INTIMACY_LEVEL
-} from './data-characters.js?v=2026-12-11n';
+} from './data-characters.js?v=2026-12-11z2';
 import {
   calculateUnitStats,
   levelUpUnit,
@@ -25,7 +39,7 @@ import {
   ascensionShardCost,
   shardsToMaxStars,
   MAX_STARS
-} from './progression.js?v=2026-12-11n';
+} from './progression.js?v=2026-12-11z2';
 import {
   handleAllyCellClick,
   performAllyNormalAttack,
@@ -36,9 +50,10 @@ import {
   moveOrSwapAlly,
   getPatternCells,
   getDamagePreview,
+  STAGE_LEVELS,
   drainDurationMsFor,
   notifyHpBarSettled
-} from './combat.js?v=2026-12-11n';
+} from './combat.js?v=2026-12-11z2';
 import {
   playLevelUp,
   playAscend,
@@ -51,7 +66,7 @@ import {
   playLoot,
   playModalOpen,
   playModalClose
-} from './sfx.js?v=2026-12-11n';
+} from './sfx.js?v=2026-12-11z2';
 
 let selectedFormationCharId = null;
 let activePointerSession = null;
@@ -146,13 +161,15 @@ export function renderRoster() {
     if (!tpl) continue;
     const stats = calculateUnitStats(unit);
     const nextCost = unit.level * 200;
-    const isDeployed = unit.gridPos !== null && unit.gridPos >= 0;
-    const coords = isDeployed ? getGridCoordinates(unit.gridPos) : null;
+    const gridPos = getUnitGridPos(unit.charId);
+    const isDeployed = gridPos !== null && gridPos >= 0;
+    const coords = isDeployed ? getGridCoordinates(gridPos) : null;
+    const isLeader = getActiveTeamLeaderId() === unit.charId;
     const ascendCost = unit.stars < MAX_STARS ? ascensionShardCost(unit.stars) : 0;
     const shardsLeft = shardsToMaxStars(unit);
 
     const card = document.createElement('div');
-    card.className = 'char-card';
+    card.className = `char-card${isLeader ? ' is-leader' : ''}`;
     card.dataset.element = tpl.element;
     card.innerHTML = `
       <div class="char-card-top">
@@ -162,7 +179,7 @@ export function renderRoster() {
       <div class="char-parade">
         <div class="char-portrait">${tpl.avatar}</div>
         <div class="char-ident">
-          <strong>${tpl.name}</strong> <small style="color:var(--text-muted)">(Nv.${unit.level})</small>
+          <strong>${isLeader ? '<span class="leader-crown" title="Líder del equipo activo">👑</span> ' : ''}${tpl.name}</strong> <small style="color:var(--text-muted)">(Nv.${unit.level})</small>
           <div class="char-stats-mini">
             <span>❤️ HP ${stats.hp}</span>
             <span>⚔️ ATK ${stats.atk}</span>
@@ -194,7 +211,7 @@ export function renderRoster() {
         <div class="char-card-row">
           <button class="btn-ghost deploy-btn" data-deploy="${unit.charId}">${isDeployed ? COL_LABELS[coords.colName] : 'Desplegar'}</button>
           <button class="btn-ghost" data-ult="${unit.charId}" title="Ver la habilidad definitiva">📖</button>
-          <button class="btn-ghost" data-sec="${unit.charId}" title="Fijar como Líder en Inicio">👑</button>
+          <button class="btn-ghost" data-sec="${unit.charId}" ${isDeployed ? '' : 'disabled'} title="${isDeployed ? 'Fijar como Líder del equipo activo' : 'Solo un personaje del equipo activo puede ser Líder'}">👑</button>
         </div>
       </div>
     `;
@@ -289,15 +306,19 @@ function selectForDeploy(charId) {
  * Fija la unidad como Líder (representante del Inicio).
  */
 function setActiveLeader(charId) {
-  const state = getState();
   const tpl = getCharacterTemplate(charId);
-  state.secretaryId = charId;
-  saveState();
+  const res = setTeamLeader(charId);
+  if (!res.ok) {
+    playError();
+    showModal('Líder no válido', `<p>${res.msg}</p>`);
+    return;
+  }
   playConfirm();
   renderLobbySecretary();
+  renderRoster();
   showModal(
-    'Líder actualizada',
-    `<p><strong>${tpl.name}</strong> ahora es tu representante y aplica <strong>${tpl.leaderSkill.desc}</strong> en combate.</p>`
+    'Líder actualizado',
+    `<p><strong>${tpl.name}</strong> ahora es el Líder del equipo ${getActiveTeamIndex() + 1} y aplica <strong>${tpl.leaderSkill.desc}</strong> en combate.</p>`
   );
 }
 
@@ -312,11 +333,12 @@ export function openCharacterSheet(charId) {
 
   const stats = calculateUnitStats(unit);
   const nextCost = unit.level * 200;
-  const isDeployed = unit.gridPos !== null && unit.gridPos >= 0;
-  const coords = isDeployed ? getGridCoordinates(unit.gridPos) : null;
+  const gridPos = getUnitGridPos(charId);
+  const isDeployed = gridPos !== null && gridPos >= 0;
+  const coords = isDeployed ? getGridCoordinates(gridPos) : null;
   const ascendCost = unit.stars < MAX_STARS ? ascensionShardCost(unit.stars) : 0;
   const canAscend = unit.stars < MAX_STARS && unit.shards >= ascendCost;
-  const isLeader = state.secretaryId === charId;
+  const isLeader = getActiveTeamLeaderId() === charId;
 
   showModal(
     `${tpl.avatar} ${tpl.name}`,
@@ -351,7 +373,9 @@ export function openCharacterSheet(charId) {
         }</button>
         <button class="btn-ghost" data-sheet-deploy>🧭 ${isDeployed ? 'Mover en el tablero' : 'Desplegar'}</button>
         <button class="btn-ghost" data-sheet-ult>📖 Definitiva</button>
-        <button class="btn-ghost" data-sheet-sec ${isLeader ? 'disabled' : ''}>👑 ${isLeader ? 'Ya es Líder' : 'Fijar Líder'}</button>
+        <button class="btn-ghost" data-sheet-sec ${isLeader || !isDeployed ? 'disabled' : ''}>👑 ${
+          isLeader ? 'Ya es Líder' : isDeployed ? 'Fijar Líder' : 'Solo del equipo activo'
+        }</button>
       </div>
     </div>`,
     'modal-sheet'
@@ -395,17 +419,29 @@ function showUltimateInfo(tpl) {
  * Renderiza el editor interactivo de formación 3x3 previa al combate.
  */
 function renderFormationEditor() {
-  const state = getState();
   const panel = document.getElementById('formation-editor-panel');
   if (!panel) return;
 
-  const deployedCount = state.ownedUnits.filter((u) => u.gridPos !== null).length;
+  const teamIndex = getActiveTeamIndex();
+  const team = getActiveTeam();
+  const members = getActiveTeamMembers();
+  const deployedCount = members.length;
+  const leaderId = getActiveTeamLeaderId();
   const selectedTpl = selectedFormationCharId ? getCharacterTemplate(selectedFormationCharId) : null;
 
+  const teamTabs = Array.from({ length: TEAM_COUNT }, (_, i) => {
+    const count = countTeamMembers(i);
+    return `<button type="button" class="team-tab${i === teamIndex ? ' active' : ''}" data-team="${i}" role="tab" aria-selected="${i === teamIndex}" title="Equipo ${i + 1} · ${count}/5 unidades">
+      <span class="team-tab-num">${i + 1}</span>
+      <span class="team-tab-count">${count}/5</span>
+    </button>`;
+  }).join('');
+
   panel.innerHTML = `
+    <div class="team-switcher" role="tablist" aria-label="Equipos">${teamTabs}</div>
     <div id="formation-mini-grid" class="formation-mini-grid"></div>
     <div>
-      <h3>Escuadrón Activo (${deployedCount}/5 unidades)</h3>
+      <h3>Equipo ${teamIndex + 1} (${deployedCount}/5 unidades)</h3>
       <p style="font-size:0.85rem;color:var(--text-muted);margin:0.35rem 0">
         Izq: <strong>Retaguardia (DEF +5%)</strong> · Centro: <strong>Centro (CUR +5%)</strong> · Der: <strong>Vanguardia (ATK +5%)</strong>
       </p>
@@ -416,13 +452,27 @@ function renderFormationEditor() {
             : 'Pulsa <strong>"Desplegar"</strong> en una carta abajo para asignarla, o haz clic en una casilla ocupada para retirarla.'
         }
       </p>
+      <p style="font-size:0.85rem;color:#f0d79a">
+        ${leaderId ? `👑 Líder: <strong>${getCharacterTemplate(leaderId)?.name || '—'}</strong>` : '👑 Equipo vacío: el primer personaje que entre será el Líder.'}
+      </p>
     </div>
   `;
+
+  panel.querySelectorAll('.team-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const next = Number(tab.dataset.team);
+      if (next === getActiveTeamIndex()) return;
+      selectedFormationCharId = null;
+      playConfirm();
+      setActiveTeam(next);
+      renderRoster();
+    });
+  });
 
   const miniGrid = panel.querySelector('#formation-mini-grid');
   for (let i = 0; i < 9; i++) {
     const coords = getGridCoordinates(i);
-    const occupant = state.ownedUnits.find((u) => u.gridPos === i);
+    const occupant = members.find((m) => m.gridPos === i);
     const slot = document.createElement('div');
     slot.className = 'formation-slot';
     if (occupant) slot.classList.add('occupied');
@@ -430,41 +480,86 @@ function renderFormationEditor() {
 
     if (occupant) {
       const tpl = getCharacterTemplate(occupant.charId);
+      const isLeader = occupant.charId === leaderId;
       slot.dataset.element = tpl.element;
+      if (isLeader) slot.classList.add('leader-slot');
       slot.style.borderColor = ELEMENT_COLORS[tpl.element] || 'var(--accent-gold)';
-      slot.innerHTML = `<span style="font-size:1.3rem">${tpl.avatar}</span><strong>${tpl.name}</strong><small style="font-size:0.64rem;color:var(--text-muted)">${COL_LABELS[coords.colName]}</small>`;
+      slot.innerHTML = `<span class="slot-crown">${isLeader ? '👑' : ''}</span><span style="font-size:1.3rem">${tpl.avatar}</span><strong>${isLeader ? '👑 ' : ''}${tpl.name}</strong><small style="font-size:0.64rem;color:var(--text-muted)">${COL_LABELS[coords.colName]}</small>`;
     } else {
       slot.innerHTML = `<span style="color:var(--text-muted);font-size:0.66rem">${COL_LABELS[coords.colName]}</span><small style="color:rgba(182,162,132,0.7);font-size:0.62rem">${COL_HINTS[coords.colName]}</small>`;
     }
 
     slot.addEventListener('click', () => {
       if (selectedFormationCharId) {
-        const chosenUnit = state.ownedUnits.find((u) => u.charId === selectedFormationCharId);
-        if (chosenUnit) {
-          if (occupant && occupant.charId !== chosenUnit.charId) {
-            occupant.gridPos = chosenUnit.gridPos;
-          } else if (!occupant && chosenUnit.gridPos === null && deployedCount >= 5) {
-            showModal('Escuadrón completo', '<p>Máximo 5 unidades simultáneas en el tablero 3x3.</p>');
-            return;
-          }
-          chosenUnit.gridPos = i;
-          selectedFormationCharId = null;
-          saveState();
-          renderRoster();
-        }
-      } else if (occupant) {
-        if (deployedCount <= 1) {
-          showModal('Aviso táctico', '<p>Debes mantener al menos 1 unidad desplegada para combatir.</p>');
+        const res = deployUnit(selectedFormationCharId, i);
+        if (!res.ok) {
+          playError();
+          showModal('Aviso táctico', `<p>${res.msg}</p>`);
           return;
         }
-        occupant.gridPos = null;
-        saveState();
+        playDeploy();
+        selectedFormationCharId = null;
+        renderRoster();
+      } else if (occupant) {
+        const res = undeployUnit(occupant.charId);
+        if (!res.ok) {
+          playError();
+          showModal('Aviso táctico', `<p>${res.msg}</p>`);
+          return;
+        }
+        playConfirm();
         renderRoster();
       }
     });
 
     miniGrid.appendChild(slot);
   }
+}
+
+/**
+ * Renderiza la lista de niveles de combate. Cada tarjeta arranca su batalla.
+ */
+export function renderStageSelect(onPick) {
+  const box = document.getElementById('combat-stage-select');
+  if (!box) return;
+
+  const cards = STAGE_LEVELS.map((level, index) => {
+    const waves = level.waves
+      .map((w) => `<li>${w.name} · ${w.enemies.length} enemigo(s)</li>`)
+      .join('');
+    const enemies = level.waves
+      .flatMap((w) => w.enemies)
+      .slice(0, 8)
+      .map((e) => `<span title="${e.name}">${e.avatar}</span>`)
+      .join('');
+    return `<button type="button" class="stage-card" data-stage="${index}">
+      <div class="stage-card-top">
+        <span class="stage-card-num">Nivel ${index + 1}</span>
+        <span class="stage-difficulty" title="Dificultad">${'◆'.repeat(level.difficulty)}${'◇'.repeat(5 - level.difficulty)}</span>
+      </div>
+      <strong class="stage-card-name">${level.name}</strong>
+      <small class="stage-card-sub">${level.subtitle}</small>
+      <span class="stage-enemies">${enemies}</span>
+      <ul class="stage-waves">${waves}</ul>
+      <span class="stage-reward">🎁 ${level.reward.gold} 💰 · ${level.reward.gems} 💎 · ${level.reward.essence} 💗</span>
+      <span class="btn-primary stage-play">⚔️ Jugar</span>
+    </button>`;
+  }).join('');
+
+  box.innerHTML = `
+    <div class="stage-select-head">
+      <h2>⚔️ Elige un nivel</h2>
+      <p>Cinco niveles con tres oleadas cada uno. La dificultad sube nivel a nivel: más vida, más ataque y más defensa.</p>
+    </div>
+    <div class="stage-levels">${cards}</div>
+  `;
+
+  box.querySelectorAll('[data-stage]').forEach((card) => {
+    card.addEventListener('click', () => {
+      playConfirm();
+      onPick(Number(card.dataset.stage));
+    });
+  });
 }
 
 /**
@@ -1371,6 +1466,9 @@ export function renderCombatField(battle) {
     return;
   }
 
+  bindCombatLogDrawer();
+  positionCombatLogDrawer();
+
   if (lastBattleRef !== battle) {
     lastBattleRef = battle;
     resetBattleCells();
@@ -1402,6 +1500,9 @@ export function renderCombatField(battle) {
   const lockedEnemy = battle.lockedTargetEnemyId
     ? battle.enemies.find((e) => e.id === battle.lockedTargetEnemyId && !e.defeated)
     : null;
+
+  const stageTitle = document.getElementById('combat-stage-title');
+  if (stageTitle && battle.stageLevel) stageTitle.textContent = battle.stageLevel.name;
 
   const waveTag = `Oleada ${battle.waveIndex + 1}/${battle.totalWaves}`;
   const turnEl = document.getElementById('combat-turn-indicator');
@@ -1484,6 +1585,27 @@ export function renderCombatField(battle) {
       const canCharge = !locked;
       const spPct = Math.min(100, (ally.sp / ally.maxSp) * 100);
       const preview = previewByChar.get(ally.charId);
+      // La efectividad va en la línea de estado, junto al daño previsto: así
+      // "Muy eficaz" / "Poco eficaz" nunca se sale de la tarjeta.
+      const effectMark = buildEffectivenessMark(ally.element, lockedEnemy);
+      // Una sola línea de estado con alto fijo: carga, daño previsto o vacío.
+      // Así la tarjeta nunca cambia de tamaño al marcar un enemigo.
+      let statusSlot;
+      if (ally.chargeBuff) {
+        statusSlot = '<div class="skill-preview is-charging"><span class="preview-text">🔋 Carga: +50% daño · -30% recibido</span></div>';
+      } else if (preview) {
+        const previewLabel =
+          preview.rank === 1
+            ? 'MÁS DAÑO'
+            : preview.rank === preview.total
+            ? 'MENOS DAÑO'
+            : `Puesto ${preview.rank}`;
+        statusSlot = `<div class="skill-preview ${
+          preview.rank === 1 ? 'top' : preview.rank === preview.total ? 'low' : ''
+        }"><span class="preview-text">🎯 ${previewLabel}: <strong>${preview.damage}</strong></span>${effectMark}</div>`;
+      } else {
+        statusSlot = '<div class="skill-preview is-empty"><span class="preview-text">&nbsp;</span></div>';
+      }
 
       const card = document.createElement('div');
       card.className = `skill-card-btn ${ally.actedThisTurn ? 'acted' : ''} ${ally.chargeBuff ? 'is-charging' : ''}`;
@@ -1496,20 +1618,8 @@ export function renderCombatField(battle) {
         <div class="energy-bar"><div class="energy-fill" style="width:${spPct}%"></div></div>
         <div class="skill-card-meta">
           ATK ${eff.atk} · DEF ${eff.def} · ${ELEMENT_ICONS[ally.element]} ${ally.element}${eff.terrainActive ? ' · <span style="color:#9cc7a0">🏔️ Terreno</span>' : ''}
-          ${buildEffectivenessMark(ally.element, lockedEnemy)}
         </div>
-        ${
-          ally.chargeBuff
-            ? '<div class="charge-note">🔋 Carga lista: +50% daño · 🛡️ -30% recibido</div>'
-            : ''
-        }
-        ${
-          preview
-            ? `<div class="skill-preview ${preview.rank === 1 ? 'top' : preview.rank === preview.total ? 'low' : ''}">
-                 🎯 ${preview.rank === 1 ? 'MÁS DAÑO' : preview.rank === preview.total ? 'MENOS DAÑO' : `Puesto ${preview.rank}`}: <strong>${preview.damage}</strong>
-               </div>`
-            : ''
-        }
+        ${statusSlot}
         <div class="skill-card-actions">
           <button class="mini-action-btn" data-act="normal" ${locked ? 'disabled' : ''}>⚔️ Atacar</button>
           <button class="mini-action-btn ${canSpecial ? 'special-ready' : ''}" data-act="special" ${!canSpecial ? 'disabled' : ''}>
@@ -1540,6 +1650,16 @@ export function renderCombatField(battle) {
       );
 
       skillsBar.appendChild(card);
+    }
+
+    // Hueco de la derecha: si hay menos de 5 órdenes, un panel cubre el resto.
+    const usedSlots = skillsBar.children.length;
+    if (usedSlots > 0 && usedSlots < 5) {
+      const filler = document.createElement('div');
+      filler.className = 'skill-card-filler';
+      filler.style.gridColumn = `span ${5 - usedSlots}`;
+      filler.textContent = '🎯 Marca un enemigo en el tablero para comparar el daño de cada aliada.';
+      skillsBar.appendChild(filler);
     }
   }
 
@@ -1928,6 +2048,39 @@ export function closeModal() {
 /**
  * Muestra una ventana modal limpia (sin usar alert/confirm nativos).
  */
+/* -------------------------------------------------------------------------
+CRÓNICA DE BATALLA — el desplegable se abre ENCIMA de su botón
+-------------------------------------------------------------------------- */
+
+let combatLogDrawerBound = false;
+
+/** Coloca la crónica abierta justo encima de su botón: nunca lo tapa. */
+function positionCombatLogDrawer() {
+  const drawer = document.getElementById('combat-log-drawer');
+  if (!drawer) return;
+  const log = drawer.querySelector('.combat-log');
+  if (!log) return;
+  if (!drawer.open) {
+    log.style.bottom = '';
+    return;
+  }
+  const button = drawer.querySelector('summary');
+  if (!button) return;
+  const gap = 10;
+  log.style.bottom = Math.max(8, window.innerHeight - button.getBoundingClientRect().top + gap) + 'px';
+}
+
+function bindCombatLogDrawer() {
+  if (combatLogDrawerBound) return;
+  const drawer = document.getElementById('combat-log-drawer');
+  if (!drawer) return;
+  combatLogDrawerBound = true;
+  drawer.addEventListener('toggle', positionCombatLogDrawer);
+  window.addEventListener('resize', positionCombatLogDrawer);
+  window.addEventListener('scroll', positionCombatLogDrawer, true);
+  positionCombatLogDrawer();
+}
+
 export function showModal(title, bodyHtml, variant = '') {
   const overlay = document.getElementById('modal-overlay');
   const box = document.getElementById('modal-content');

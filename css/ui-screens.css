@@ -1416,3 +1416,196 @@ MÓVIL — listas compactas y ficha al tocar (el aspecto de PC no cambia)
     font-size: 0.8rem;
   }
 }
+
+/* ==========================================================================
+TUTORIAL GUIADO
+========================================================================== */
+
+.btn-tutorial-start {
+  margin-top: 0.9rem;
+  font-size: 0.9rem;
+}
+
+.tutorial-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 4000;
+  pointer-events: none;
+}
+
+.tutorial-hole {
+  position: fixed;
+  border-radius: 12px;
+  border: 2px solid var(--accent-gold);
+  box-shadow:
+    0 0 0 9999px rgba(10, 7, 4, 0.72),
+    0 0 22px rgba(212, 162, 76, 0.55);
+  pointer-events: none;
+  transition: left 0.18s ease, top 0.18s ease, width 0.18s ease, height 0.18s ease;
+}
+
+.tutorial-hole.hidden {
+  display: none;
+}
+
+.tutorial-card {
+  position: fixed;
+  left: 0.75rem;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  max-height: 52vh;
+  overflow-y: auto;
+  pointer-events: auto;
+  padding: 0.95rem 1.05rem;
+  background: linear-gradient(180deg, #2a2118, #1b150f);
+  border: 1px solid var(--border-ornate);
+  border-left: 3px solid var(--accent-gold);
+  border-radius: var(--radius-md);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6);
+}
+
+.tutorial-step {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--accent-gold);
+}
+
+.tutorial-title {
+  margin: 0.2rem 0 0.4rem;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  color: var(--text-heading);
+}
+
+.tutorial-text {
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--text-main);
+}
+
+.tutorial-text strong {
+  color: var(--accent-gold);
+}
+
+.tutorial-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.8rem;
+}
+
+.tutorial-actions button {
+  padding: 0.45rem 0.8rem;
+  font-size: 0.85rem;
+}
+
+.tutorial-actions .tut-skip {
+  margin-left: auto;
+}
+
+.tutorial-actions .tut-prev:disabled {
+  opacity: 0.4;
+}
+
+@media (max-width: 720px) {
+  .tutorial-card.dock-top {
+    top: calc(env(safe-area-inset-top, 0px) + 0.75rem);
+    bottom: auto;
+  }
+}
+
+@media (min-width: 721px) {
+  .tutorial-card {
+    left: 0;
+    top: 0;
+    right: auto;
+    bottom: auto;
+    width: 340px;
+    max-height: 60vh;
+  }
+}
+
+/* ==========================================================================
+EQUIPOS DEL CUARTEL (1-5) Y CORONA DEL LÍDER
+========================================================================== */
+
+.team-switcher {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.team-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.62rem;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.team-tab:hover {
+  border-color: var(--border-ornate);
+  color: var(--text-main);
+}
+
+.team-tab.active {
+  border-color: var(--accent-gold);
+  color: #fae5b2;
+  background: rgba(212, 162, 76, 0.16);
+  box-shadow: 0 0 10px rgba(212, 162, 76, 0.2);
+}
+
+.team-tab-num {
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.team-tab-count {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
+
+.team-tab.active .team-tab-count {
+  color: #e8cfa0;
+}
+
+/* Corona pequeña junto al nombre: no tapa retrato ni estadísticas. */
+.leader-crown {
+  font-size: 0.9em;
+  filter: drop-shadow(0 0 4px rgba(240, 199, 110, 0.55));
+}
+
+.char-card.is-leader {
+  border-color: #e8c77b;
+  box-shadow: 0 0 0 1px rgba(232, 199, 123, 0.45), 0 0 16px rgba(212, 162, 76, 0.28);
+}
+
+.formation-slot {
+  position: relative;
+}
+
+.formation-slot.leader-slot {
+  box-shadow: inset 0 0 0 1px rgba(240, 199, 110, 0.6), 0 0 12px rgba(212, 162, 76, 0.35);
+}
+
+.slot-crown {
+  position: absolute;
+  top: 1px;
+  right: 2px;
+  font-size: 0.62rem;
+  line-height: 1;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+}
+
+.slot-crown:empty {
+  display: none;
+}

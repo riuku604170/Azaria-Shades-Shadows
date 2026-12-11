@@ -5,14 +5,14 @@
  * Fragmentos de Ascensión o, si ya no puede ascender, en Gemas.
  */
 
-import { CHARACTER_POOL, getCharacterTemplate } from './data-characters.js?v=2026-12-11n';
-import { getState, saveState } from './state.js?v=2026-12-11n';
+import { CHARACTER_POOL, getCharacterTemplate } from './data-characters.js?v=2026-12-11z2';
+import { getState, saveState, deployUnit, findFreeTeamSlot } from './state.js?v=2026-12-11z2';
 import {
   MAX_STARS,
   DUPLICATE_SHARDS,
   DUPLICATE_GEMS,
   shardsToMaxStars
-} from './progression.js?v=2026-12-11n';
+} from './progression.js?v=2026-12-11z2';
 
 export const SINGLE_COST = 300;
 export const TEN_COST = 2700;
@@ -107,16 +107,17 @@ export function performGachaPull(count = 1) {
         result.shards = amount;
       }
     } else {
-      const freeSlot = findNextFreeGridSlot(state.ownedUnits);
       state.ownedUnits.push({
         charId: chosen.id,
         level: 1,
         stars: rarity === 'SSR' ? 3 : rarity === 'SR' ? 2 : 1,
         intimacyLevel: 1,
         intimacyExp: 0,
-        shards: 0,
-        gridPos: freeSlot
+        shards: 0
       });
+      // Si el equipo activo tiene hueco, la recién llegada entra directa.
+      const freeSlot = findFreeTeamSlot();
+      if (freeSlot !== null) deployUnit(chosen.id, freeSlot);
       result.isNew = true;
     }
 
@@ -200,11 +201,3 @@ function pickCharacter(rarity) {
   );
 }
 
-function findNextFreeGridSlot(ownedUnits) {
-  const occupied = new Set(ownedUnits.map((u) => u.gridPos).filter((p) => p !== null));
-  if (occupied.size >= 5) return null; // Máximo 5 unidades desplegadas simultáneamente
-  for (let i = 0; i < 9; i++) {
-    if (!occupied.has(i)) return i;
-  }
-  return null;
-}

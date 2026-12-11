@@ -21,13 +21,19 @@
  *   impacto explota aunque la casilla esté vacía.
  */
 
-import { getState, saveState } from './state.js?v=2026-12-11n';
+import {
+  getState,
+  saveState,
+  getActiveTeamMembers,
+  getActiveTeamLeaderId,
+  ensureActiveTeamNotEmpty
+} from './state.js?v=2026-12-11z2';
 import {
   getCharacterTemplate,
   getElementalMultiplier,
   getGridCoordinates
-} from './data-characters.js?v=2026-12-11n';
-import { calculateUnitStats } from './progression.js?v=2026-12-11n';
+} from './data-characters.js?v=2026-12-11z2';
+import { calculateUnitStats } from './progression.js?v=2026-12-11z2';
 import {
   playAttack,
   playHit,
@@ -41,7 +47,7 @@ import {
   playVictory,
   playLootHp,
   playLootSp
-} from './sfx.js?v=2026-12-11n';
+} from './sfx.js?v=2026-12-11z2';
 
 // Parámetros configurables del motor según especificación
 const COMBAT_CONFIG = {
@@ -255,108 +261,217 @@ export function getDamagePreview(battle, enemyId) {
 }
 
 /**
- * OLEADAS DEL ENCUENTRO
- * El combate consta de tres oleadas visibles. La primera es de tanteo, la
- * segunda sube la presión y la tercera incluye al jefe del sector.
+ * NIVELES DE COMBATE
+ * Cinco niveles con tres oleadas cada uno. La vida, el ataque y la defensa de
+ * los enemigos se multiplican por el nivel de dificultad.
  */
-const WAVE_DEFINITIONS = [
+const foe = (name, avatar, element, pos, hp, atk, def, patternType, isBoss) => ({
+  name,
+  avatar,
+  element,
+  pos,
+  hp,
+  atk,
+  def,
+  patternType,
+  isBoss: Boolean(isBoss)
+});
+
+export const STAGE_LEVELS = [
   {
-    name: 'Avanzada Umbría',
-    enemies: [
+    id: '1-1',
+    name: 'Sector 1-1: Umbral de Ceniza',
+    subtitle: 'Primer paso del Plano Astral',
+    difficulty: 1,
+    multiplier: 1,
+    reward: { gold: 250, gems: 60, essence: 2 },
+    waves: [
       {
-        name: 'Centinela Umbrío',
-        avatar: '👁️',
-        element: 'Oscuridad',
-        pos: 0,
-        hp: 420,
-        atk: 112,
-        def: 45,
-        patternType: 'VANGUARD'
+        name: 'Avanzada Umbría',
+        enemies: [
+          foe('Centinela Umbrío', '👁️', 'Oscuridad', 0, 420, 112, 45, 'VANGUARD'),
+          foe('Espectro Glacial', '👻', 'Agua', 5, 400, 118, 40, 'CROSS')
+        ]
       },
       {
-        name: 'Espectro Glacial',
-        avatar: '👻',
-        element: 'Agua',
-        pos: 5,
-        hp: 400,
-        atk: 118,
-        def: 40,
-        patternType: 'CROSS'
+        name: 'Cortejo de Ceniza',
+        enemies: [
+          foe('Acólita de Ceniza', '🔥', 'Fuego', 2, 480, 126, 52, 'REAR'),
+          foe('Guardián de Musgo', '🌿', 'Planta', 4, 560, 118, 64, 'CENTER'),
+          foe('Lobo de Escarcha', '🐺', 'Agua', 7, 460, 132, 44, 'BOTTOM')
+        ]
+      },
+      {
+        name: 'Trono de Escoria',
+        enemies: [
+          foe('Heraldo de Ceniza', '🔥', 'Fuego', 0, 520, 132, 50, 'VANGUARD'),
+          foe('Coloso de Ceniza', '🗿', 'Fuego', 1, 1150, 168, 88, 'CROSS', true),
+          foe('Ecos del Coloso', '🌑', 'Oscuridad', 2, 480, 138, 46, 'TOP')
+        ]
       }
     ]
   },
   {
-    name: 'Cortejo de Ceniza',
-    enemies: [
+    id: '2-1',
+    name: 'Sector 2-1: Ronda de Brasas',
+    subtitle: 'El enemigo empieza a coordinarse',
+    difficulty: 2,
+    multiplier: 1.22,
+    reward: { gold: 400, gems: 85, essence: 3 },
+    waves: [
       {
-        name: 'Acólita de Ceniza',
-        avatar: '🔥',
-        element: 'Fuego',
-        pos: 2,
-        hp: 480,
-        atk: 126,
-        def: 52,
-        patternType: 'REAR'
+        name: 'Brasa Errante',
+        enemies: [
+          foe('Brasa Errante', '🔥', 'Fuego', 1, 460, 120, 48, 'REAR'),
+          foe('Sabueso de Humo', '🐺', 'Oscuridad', 6, 430, 128, 42, 'CROSS')
+        ]
       },
       {
-        name: 'Guardián de Musgo',
-        avatar: '🌿',
-        element: 'Planta',
-        pos: 4,
-        hp: 560,
-        atk: 118,
-        def: 64,
-        patternType: 'CENTER'
+        name: 'Muralla de Raíces',
+        enemies: [
+          foe('Guardián de Raíces', '🌿', 'Planta', 3, 600, 124, 70, 'CENTER'),
+          foe('Tótem de Savia', '🌳', 'Planta', 8, 520, 116, 60, 'VANGUARD'),
+          foe('Gárgola de Piedra', '🗿', 'Planta', 4, 640, 132, 74, 'TOP')
+        ]
       },
       {
-        name: 'Lobo de Escarcha',
-        avatar: '🐺',
-        element: 'Agua',
-        pos: 7,
-        hp: 460,
-        atk: 132,
-        def: 44,
-        patternType: 'BOTTOM'
+        name: 'Señor de la Grieta',
+        enemies: [
+          foe('Custodio de Brasas', '🔥', 'Fuego', 0, 560, 136, 56, 'CROSS'),
+          foe('Señor de la Grieta', '🦂', 'Planta', 1, 1280, 172, 92, 'CROSS', true),
+          foe('Heraldo de Humo', '🌫️', 'Oscuridad', 5, 520, 140, 50, 'VANGUARD')
+        ]
       }
     ]
   },
   {
-    name: 'Trono de Escoria (Jefe)',
-    enemies: [
+    id: '3-1',
+    name: 'Sector 3-1: Cripta Helada',
+    subtitle: 'El frío castiga a quien se queda quieto',
+    difficulty: 3,
+    multiplier: 1.48,
+    reward: { gold: 560, gems: 115, essence: 4 },
+    waves: [
       {
-        name: 'Heraldo de Ceniza',
-        avatar: '🔥',
-        element: 'Fuego',
-        pos: 0,
-        hp: 520,
-        atk: 132,
-        def: 50,
-        patternType: 'VANGUARD'
+        name: 'Coro de Almas',
+        enemies: [
+          foe('Alma Errante', '👻', 'Agua', 2, 500, 128, 58, 'MIDDLE'),
+          foe('Lancero de Escarcha', '❄️', 'Agua', 6, 540, 136, 62, 'VANGUARD')
+        ]
       },
       {
-        name: 'Coloso de Ceniza (Jefe)',
-        avatar: '🗿',
-        element: 'Fuego',
-        pos: 1,
-        hp: 1150,
-        atk: 168,
-        def: 88,
-        patternType: 'CROSS',
-        isBoss: true
+        name: 'Vigilia de Cristal',
+        enemies: [
+          foe('Vigía de Cristal', '💠', 'Agua', 0, 620, 138, 74, 'REAR'),
+          foe('Oso Polar Espectral', '🐻‍❄️', 'Agua', 4, 700, 146, 80, 'CENTER'),
+          foe('Sombra del Hielo', '🌑', 'Oscuridad', 8, 580, 142, 64, 'BOTTOM')
+        ]
       },
       {
-        name: 'Ecos del Coloso',
-        avatar: '🌑',
-        element: 'Oscuridad',
-        pos: 2,
-        hp: 480,
-        atk: 138,
-        def: 46,
-        patternType: 'TOP'
+        name: 'Reina de Escarcha',
+        enemies: [
+          foe('Escolta Glacial', '❄️', 'Agua', 2, 640, 148, 72, 'VANGUARD'),
+          foe('Reina de Escarcha', '👑', 'Agua', 1, 1450, 186, 102, 'CROSS', true),
+          foe('Susurro de la Cripta', '👻', 'Oscuridad', 7, 600, 150, 66, 'REAR')
+        ]
+      }
+    ]
+  },
+  {
+    id: '4-1',
+    name: 'Sector 4-1: Velo Astral',
+    subtitle: 'La tormenta rompe las columnas',
+    difficulty: 4,
+    multiplier: 1.78,
+    reward: { gold: 740, gems: 150, essence: 5 },
+    waves: [
+      {
+        name: 'Filo de Vidrio',
+        enemies: [
+          foe('Filo de Vidrio', '🗡️', 'Luz', 0, 600, 144, 66, 'CROSS'),
+          foe('Ave del Velo', '🦅', 'Luz', 5, 560, 150, 58, 'TOP'),
+          foe('Chispa Astral', '✨', 'Luz', 8, 540, 148, 60, 'VANGUARD')
+        ]
+      },
+      {
+        name: 'Tormenta de Cristales',
+        enemies: [
+          foe('Cristal Furioso', '💠', 'Luz', 1, 720, 156, 84, 'CENTER'),
+          foe('Devorador Menor', '🌌', 'Oscuridad', 4, 820, 164, 90, 'CROSS'),
+          foe('Guardia del Velo', '🛡️', 'Luz', 7, 760, 150, 96, 'BOTTOM')
+        ]
+      },
+      {
+        name: 'Devorador de Estrellas',
+        enemies: [
+          foe('Heraldo Astral', '✨', 'Luz', 2, 700, 158, 76, 'VANGUARD'),
+          foe('Devorador de Estrellas', '🌌', 'Oscuridad', 1, 1700, 205, 115, 'CROSS', true),
+          foe('Eco del Vacío', '🕳️', 'Oscuridad', 6, 700, 160, 72, 'TOP')
+        ]
+      }
+    ]
+  },
+  {
+    id: '5-1',
+    name: 'Sector 5-1: Trono del Eclipse',
+    subtitle: 'El último desafío del Plano',
+    difficulty: 5,
+    multiplier: 2.15,
+    reward: { gold: 1000, gems: 220, essence: 8 },
+    waves: [
+      {
+        name: 'Puerta del Eclipse',
+        enemies: [
+          foe('Guardián del Umbral', '🗿', 'Planta', 0, 700, 158, 82, 'VANGUARD'),
+          foe('Sombra Coronada', '🌒', 'Oscuridad', 4, 680, 166, 74, 'CROSS'),
+          foe('Lanza del Eclipse', '⚔️', 'Fuego', 8, 660, 170, 70, 'REAR')
+        ]
+      },
+      {
+        name: 'Corte Final',
+        enemies: [
+          foe('Verdugo del Eclipse', '🪓', 'Oscuridad', 1, 840, 178, 96, 'CENTER'),
+          foe('Oráculo Ciego', '👁️', 'Luz', 3, 760, 170, 86, 'REAR'),
+          foe('Bestia del Trono', '🐉', 'Fuego', 7, 920, 184, 100, 'BOTTOM')
+        ]
+      },
+      {
+        name: 'Eclipse Absoluto',
+        enemies: [
+          foe('Heraldo del Eclipse', '🌘', 'Oscuridad', 2, 820, 176, 88, 'VANGUARD'),
+          foe('Eclipse Absoluto', '🌒', 'Oscuridad', 1, 2050, 236, 132, 'CROSS', true),
+          foe('Última Sombra', '🌑', 'Oscuridad', 6, 860, 180, 86, 'TOP')
+        ]
       }
     ]
   }
 ];
+
+/**
+ * Batalla de práctica del tutorial: aislada del progreso y sin recompensas.
+ */
+const TUTORIAL_STAGE = {
+  id: 'tutorial',
+  name: 'Patio de Práctica',
+  subtitle: 'Batalla aislada del tutorial',
+  difficulty: 1,
+  multiplier: 0.5,
+  reward: null,
+  tutorial: true,
+  waves: [
+    {
+      name: 'Muñeco de Paja',
+      enemies: [foe('Muñeco de Paja', '🎯', 'Planta', 4, 340, 70, 18, 'CENTER')]
+    },
+    {
+      name: 'Sombras de Práctica',
+      enemies: [
+        foe('Sombra de Práctica', '🌑', 'Oscuridad', 3, 360, 76, 20, 'VANGUARD'),
+        foe('Sombra de Práctica', '🌑', 'Oscuridad', 5, 360, 76, 20, 'CROSS')
+      ]
+    }
+  ]
+};
 
 /**
  * Crea un enemigo de oleada con su ventana de Overkill ya preparada.
@@ -389,34 +504,54 @@ function createEnemy(id, cfg) {
 }
 
 /**
- * Devuelve los enemigos de una oleada concreta.
+ * Devuelve los enemigos de una oleada concreta, escalados por el nivel.
  */
-function buildWaveEnemies(waveIndex) {
-  const wave = WAVE_DEFINITIONS[waveIndex] || WAVE_DEFINITIONS[0];
+function buildWaveEnemies(waveIndex, stage) {
+  const level = stage || battleState?.stageLevel || STAGE_LEVELS[0];
+  const waves = level.waves;
+  const wave = waves[waveIndex] || waves[0];
+  const mult = level.multiplier || 1;
   return wave.enemies.map((cfg, index) =>
-    createEnemy(`w${waveIndex + 1}e${index + 1}`, cfg)
+    createEnemy(`w${waveIndex + 1}e${index + 1}`, {
+      ...cfg,
+      hp: Math.round(cfg.hp * mult),
+      atk: Math.round(cfg.atk * mult),
+      def: Math.round(cfg.def * mult)
+    })
   );
 }
 
 /**
  * Inicializa un encuentro táctico nuevo con las unidades desplegadas del jugador.
+ * @param {Function} onUpdateUI
+ * @param {Function} onBattleEnd
+ * @param {{ levelIndex?: number, tutorial?: boolean }} options
  */
-export function startBattle(onUpdateUI, onBattleEnd) {
+export function startBattle(onUpdateUI, onBattleEnd, options = {}) {
+  // Primero, un equipo vacío nunca entra en combate: se recupera el último lleno.
+  ensureActiveTeamNotEmpty();
+
   const state = getState();
+  const stageLevel = options.tutorial
+    ? TUTORIAL_STAGE
+    : STAGE_LEVELS[options.levelIndex || 0] || STAGE_LEVELS[0];
 
-  // El líder es la personaje representante del jugador (o la primera desplegada)
-  const leaderTpl =
-    getCharacterTemplate(state.secretaryId) || getCharacterTemplate('char_seraphina');
+  // El Líder es el del equipo activo; si no está desplegado, manda la primera.
+  const leaderId = getActiveTeamLeaderId();
+  const leaderTpl = leaderId ? getCharacterTemplate(leaderId) : null;
 
-  const allies = state.ownedUnits
-    .filter((u) => u.gridPos !== null && u.gridPos >= 0 && u.gridPos < 9)
-    .map((u) => {
-      const tpl = getCharacterTemplate(u.charId);
-      const stats = calculateUnitStats(u);
+  if (battleState) clearAllBattleTimers(battleState);
+
+  const allies = getActiveTeamMembers()
+    .map((member) => {
+      const owned = state.ownedUnits.find((u) => u.charId === member.charId);
+      const tpl = getCharacterTemplate(member.charId);
+      if (!owned || !tpl) return null;
+      const stats = calculateUnitStats(owned);
       // El máximo de SP es exactamente el coste de la definitiva de la unidad.
       const maxSp = tpl.skillCost || tpl.maxSp || COMBAT_CONFIG.maxSpCap;
       return {
-        charId: u.charId,
+        charId: member.charId,
         name: tpl.name,
         avatar: tpl.avatar,
         element: tpl.element,
@@ -427,7 +562,7 @@ export function startBattle(onUpdateUI, onBattleEnd) {
         skillDesc: tpl.skillDesc,
         terrainSkill: tpl.terrainSkill,
         hitTimingMs: tpl.hitTimingMs || 600,
-        pos: u.gridPos,
+        pos: member.gridPos,
         hp: stats.hp,
         maxHp: stats.hp,
         baseAtk: stats.atk,
@@ -440,19 +575,22 @@ export function startBattle(onUpdateUI, onBattleEnd) {
         chargeGuard: false,  // -30% de daño en el turno enemigo inmediato
         actedThisTurn: false
       };
-    });
+    })
+    .filter(Boolean);
 
-  const enemies = buildWaveEnemies(0);
+  const enemies = buildWaveEnemies(0, stageLevel);
 
   battleState = {
     turn: 1,
     phase: 'player', // 'player' | 'enemy'
     leaderSkill: leaderTpl?.leaderSkill || null,
+    stageLevel,
+    tutorial: Boolean(options.tutorial),
     allies,
     enemies,
     waveIndex: 0,
-    totalWaves: WAVE_DEFINITIONS.length,
-    waveBanner: `⚔️ Oleada 1/${WAVE_DEFINITIONS.length}: ${WAVE_DEFINITIONS[0].name}`,
+    totalWaves: stageLevel.waves.length,
+    waveBanner: `⚔️ Oleada 1/${stageLevel.waves.length}: ${stageLevel.waves[0].name}`,
     clearingWave: false,
     endingTurn: false,
     activeGroupTargetId: null,
@@ -495,8 +633,10 @@ export function startBattle(onUpdateUI, onBattleEnd) {
     fusionCountThisTurn: 0,
     overkillBonusEarned: false,
     logs: [
-      `¡Combate iniciado! Líder: ${leaderTpl.name} (${leaderTpl.leaderSkill.desc}).`,
-      `🌊 El sector tiene ${WAVE_DEFINITIONS.length} oleadas. La última incluye un jefe.`,
+      leaderTpl
+        ? `¡Combate iniciado! Líder: ${leaderTpl.name} (${leaderTpl.leaderSkill.desc}).`
+        : '¡Combate iniciado! Tu equipo pelea sin bono de Líder.',
+      `🌊 ${stageLevel.name}: ${stageLevel.waves.length} oleadas. La última incluye un jefe.`,
       'Sin enemigo marcado, cada ataque va al enemigo de la columna más cercana (el de tu fila si hay varios). Marca un enemigo para fijarlo.'
     ],
     onUpdateUI,
@@ -2026,8 +2166,8 @@ function advanceWave() {
     if (!battleState) return;
 
     battleState.waveIndex += 1;
-    const wave = WAVE_DEFINITIONS[battleState.waveIndex];
-    battleState.enemies = buildWaveEnemies(battleState.waveIndex);
+    const wave = battleState.stageLevel.waves[battleState.waveIndex];
+    battleState.enemies = buildWaveEnemies(battleState.waveIndex, battleState.stageLevel);
     battleState.turn += 1;
     battleState.phase = 'player';
     battleState.pendingEndTurn = false;
@@ -2077,11 +2217,12 @@ function finishBattle(victory) {
   const state = getState();
   const overkillBonus = battleState?.overkillBonusEarned || false;
 
-  if (victory) {
+  if (victory && !battleState.tutorial && battleState.stageLevel?.reward) {
     // La ventaja de Overkill ya se entrega como botín extra durante el combate.
-    state.resources.gold += 450;
-    state.resources.gems += 150;
-    state.resources.affectionEssence += 5;
+    const reward = battleState.stageLevel.reward;
+    state.resources.gold += reward.gold;
+    state.resources.gems += reward.gems;
+    state.resources.affectionEssence += reward.essence;
     saveState();
     playVictory();
   }
@@ -2095,6 +2236,14 @@ function finishBattle(victory) {
 export function abortBattle() {
   clearAllBattleTimers(battleState);
   battleState = null;
+}
+
+/**
+ * Arranca la batalla de práctica del tutorial. No da recompensas ni toca el
+ * progreso del jugador: es un entorno aislado.
+ */
+export function startTutorialBattle(onUpdateUI, onBattleEnd) {
+  startBattle(onUpdateUI, onBattleEnd, { tutorial: true });
 }
 
 export function getBattleState() {
