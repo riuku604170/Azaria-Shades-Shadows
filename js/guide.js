@@ -4,7 +4,7 @@
  * (oleadas, prioridad de objetivos, SP máximo = coste, AUTO, intimidad hasta 5).
  */
 
-import { CHARACTER_POOL, ELEMENT_ICONS, MAX_INTIMACY_LEVEL } from './data-characters.js?v=2026-12-10c';
+import { CHARACTER_POOL, ELEMENT_ICONS, MAX_INTIMACY_LEVEL } from './data-characters.js?v=2026-12-11n';
 
 let activeGuideTab = 'combat';
 

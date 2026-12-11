@@ -21,13 +21,13 @@
  *   impacto explota aunque la casilla esté vacía.
  */
 
-import { getState, saveState } from './state.js?v=2026-12-10c';
+import { getState, saveState } from './state.js?v=2026-12-11n';
 import {
   getCharacterTemplate,
   getElementalMultiplier,
   getGridCoordinates
-} from './data-characters.js?v=2026-12-10c';
-import { calculateUnitStats } from './progression.js?v=2026-12-10c';
+} from './data-characters.js?v=2026-12-11n';
+import { calculateUnitStats } from './progression.js?v=2026-12-11n';
 import {
   playAttack,
   playHit,
@@ -41,7 +41,7 @@ import {
   playVictory,
   playLootHp,
   playLootSp
-} from './sfx.js?v=2026-12-10c';
+} from './sfx.js?v=2026-12-11n';
 
 // Parámetros configurables del motor según especificación
 const COMBAT_CONFIG = {
@@ -376,6 +376,10 @@ function createEnemy(id, cfg) {
     isBoss: Boolean(cfg.isBoss),
     overkillEnabled: true,
     overkillProgress: 0,
+    hpBarSettled: true,
+    lootAccum: { dmg: 0, heal: 0, sp: 0 },
+    lootQueue: [],
+    lootEmitTimerId: null,
     overkillMax: Math.max(120, Math.round(cfg.hp * COMBAT_CONFIG.overkillBarPct)),
     overkillCompleted: false,
     overkillTimerId: null,
@@ -661,19 +665,21 @@ export function drainDurationMsFor(delta) {
  * Lanza un orbe de botín desde el enemigo hacia una aliada viva.
  * El recurso se aplica solo cuando el orbe llega (deliverLootOrb).
  */
-function pushLootOrb(enemyId, fromPos, kind, amount, startAt, living) {
+function pushLootOrb(enemyId, fromPos, kind, amount, startAt, living, fromX = 50, fromY = 50, dropId = null) {
   if (!battleState || amount <= 0 || !living || !living.length) return;
-  const eligible = living.filter((ally) =>
-    kind === 'heal' ? ally.hp < ally.maxHp : ally.sp < ally.maxSp
-  );
-  const pool = eligible.length ? eligible : living;
-  const target = pool[Math.floor(Math.random() * pool.length)];
+  // Reparto aleatorio entre todas las aliadas vivas, sin mirar quién necesita
+  // el recurso. Si una aliada con HP o SP llenos lo recibe, el sobrante se
+  // pierde: la aleatoriedad no se sesga por la necesidad de nadie.
+  const target = living[Math.floor(Math.random() * living.length)];
   const id = battleState.nextOrbSeq++;
   const arriveAt = startAt + COMBAT_CONFIG.lootOrbTravelMs;
   battleState.orbs.push({
     id,
+    dropId,
     enemyId,
     fromPos,
+    fromX,
+    fromY,
     toCharId: target.charId,
     kind,
     amount,
@@ -684,12 +690,108 @@ function pushLootOrb(enemyId, fromPos, kind, amount, startAt, living) {
 }
 
 /**
- * Acumula las partículas de HP y SP que caen del enemigo al recibir daño.
+ * Acumula el botín del daño y suelta una partícula por cada tramo de vida
+ * perdida (o de Overkill ganado), no una por golpe. Así el número de partículas
+ * depende de lo que baja la barra, no de cuántos ataques recibe el enemigo.
  * No entregan nada todavía: quedan visibles sobre su casilla hasta que termina
  * el turno del jugador, y es entonces cuando viajan hasta las aliadas.
  */
-function queueLootDrops(enemy, heal, sp, particleCount) {
+function queueLootDrops(enemy, heal, sp, damage) {
   if (!battleState || !enemy || enemy.defeated) return;
+
+  const chunk = Math.max(1, COMBAT_CONFIG.lootOrbHpChunk);
+  const acc = enemy.lootAccum || (enemy.lootAccum = { dmg: 0, heal: 0, sp: 0 });
+  acc.dmg += Math.max(0, damage);
+  acc.heal += Math.max(0, heal);
+  acc.sp += Math.max(0, sp);
+
+  let count = Math.floor(acc.dmg / chunk);
+  if (count <= 0) return;
+  count = Math.min(count, COMBAT_CONFIG.lootOrbMaxPerHit);
+
+  // Se separa el botín del tramo que toca, en proporción al daño liberado.
+  const released = Math.min(acc.dmg, count * chunk);
+  const share = acc.dmg > 0 ? released / acc.dmg : 0;
+  const healOut = Math.round(acc.heal * share);
+  const spOut = Math.round(acc.sp * share);
+  acc.dmg -= released;
+  acc.heal -= healOut;
+  acc.sp -= spOut;
+
+  // Las partículas no salen en el instante del golpe: se ponen en cola y van
+  // cayendo una a una mientras la barra baja (o sube la de Overkill).
+  if (healOut <= 0 && spOut <= 0) return;
+  const healShares = splitRandom(healOut, count);
+  const spShares = splitRandom(spOut, count);
+  const queue = enemy.lootQueue || (enemy.lootQueue = []);
+  for (let i = 0; i < count; i++) {
+    if (healShares[i] > 0) queue.push({ kind: 'heal', amount: healShares[i] });
+    if (spShares[i] > 0) queue.push({ kind: 'sp', amount: spShares[i] });
+  }
+  pumpLootEmission(enemy);
+}
+
+/** Ritmo al que van cayendo las partículas: el mismo al que baja la barra. */
+function lootEmitIntervalMs() {
+  const chunk = Math.max(1, COMBAT_CONFIG.lootOrbHpChunk);
+  return Math.max(80, Math.min(220, chunk * COMBAT_CONFIG.drainMsPerHp));
+}
+
+/**
+ * Va soltando la cola de partículas de un enemigo, una detrás de otra, mientras
+ * le quede algo. Así el goteo sigue el drenaje de la barra y no el golpe.
+ */
+function pumpLootEmission(enemy) {
+  if (!battleState || !enemy || enemy.lootEmitTimerId) return;
+  const step = () => {
+    if (!battleState || !enemy) return;
+    enemy.lootEmitTimerId = null;
+    if (enemy.defeated || !battleState.enemies.includes(enemy)) return;
+    const queue = enemy.lootQueue;
+    if (!queue || !queue.length) return;
+    const item = queue.shift();
+    spawnLootDrops(
+      enemy,
+      item.kind === 'heal' ? item.amount : 0,
+      item.kind === 'sp' ? item.amount : 0,
+      1
+    );
+    if (queue.length > 0) {
+      enemy.lootEmitTimerId = scheduleBattleTimeout(step, lootEmitIntervalMs());
+    }
+  };
+  enemy.lootEmitTimerId = scheduleBattleTimeout(step, lootEmitIntervalMs());
+}
+
+/**
+ * Saca de golpe todas las partículas que aún esperaban en la cola de goteo.
+ * Se usa al cerrar el turno para que ninguna se quede esperando al siguiente.
+ */
+function flushLootQueues() {
+  if (!battleState) return;
+  for (const enemy of battleState.enemies) {
+    const queue = enemy.lootQueue;
+    if (!queue || !queue.length) continue;
+    if (enemy.lootEmitTimerId) {
+      clearTimeout(enemy.lootEmitTimerId);
+      battleState.activeTimers.delete(enemy.lootEmitTimerId);
+      enemy.lootEmitTimerId = null;
+    }
+    enemy.lootQueue = [];
+    for (const item of queue) {
+      spawnLootDrops(
+        enemy,
+        item.kind === 'heal' ? item.amount : 0,
+        item.kind === 'sp' ? item.amount : 0,
+        1
+      );
+    }
+  }
+}
+
+/** Coloca ya calculadas las partículas de HP y SP sobre la casilla del enemigo. */
+function spawnLootDrops(enemy, heal, sp, particleCount) {
+  if (!battleState || !enemy) return;
   const totalHeal = Math.round(heal);
   const totalSp = Math.round(sp);
   if (totalHeal <= 0 && totalSp <= 0) return;
@@ -730,18 +832,46 @@ function queueLootDrops(enemy, heal, sp, particleCount) {
   battleState.onUpdateUI(battleState);
 }
 
+/** Suelta el resto acumulado (menos de un tramo) antes de que el enemigo desaparezca. */
+function flushLootAccum(enemy) {
+  if (!battleState || !enemy) return;
+  if (enemy.lootEmitTimerId) {
+    clearTimeout(enemy.lootEmitTimerId);
+    battleState.activeTimers.delete(enemy.lootEmitTimerId);
+    enemy.lootEmitTimerId = null;
+  }
+  // Lo que quedaba en la cola sale de golpe: el enemigo ya se va.
+  const queue = enemy.lootQueue || [];
+  enemy.lootQueue = [];
+  for (const item of queue) {
+    spawnLootDrops(
+      enemy,
+      item.kind === 'heal' ? item.amount : 0,
+      item.kind === 'sp' ? item.amount : 0,
+      1
+    );
+  }
+  if (!enemy.lootAccum) return;
+  const acc = enemy.lootAccum;
+  enemy.lootAccum = null;
+  spawnLootDrops(enemy, acc.heal, acc.sp, 1);
+}
+
 /**
  * Suelta todas las partículas acumuladas: cada una vuela hacia una aliada viva
  * elegida al azar. Solo al llegar entrega su HP o su SP (deliverLootOrb).
  */
 function releasePendingLoot() {
   if (!battleState) return 0;
-  const drops = Array.isArray(battleState.lootDrops) ? battleState.lootDrops.slice() : [];
-  battleState.lootDrops = [];
+  // Solo se recogen las partículas que aún esperan. Las ya recogidas siguen
+  // visibles en su punto hasta que su orbe arranca justo desde ahí.
+  const all = Array.isArray(battleState.lootDrops) ? battleState.lootDrops : [];
+  const drops = all.filter((drop) => !drop.collectAt);
   if (!drops.length) return 0;
 
   const living = battleState.allies.filter((a) => a.hp > 0);
   if (!living.length) {
+    battleState.lootDrops = all.filter((drop) => !drops.includes(drop));
     battleState.onUpdateUI(battleState);
     return 0;
   }
@@ -752,7 +882,27 @@ function releasePendingLoot() {
   battleState.lootCombo = 0;
 
   drops.forEach((drop, i) => {
-    pushLootOrb(drop.enemyId, drop.fromPos, drop.kind, drop.amount, now + i * spacing, living);
+    const startAt = now + i * spacing;
+    // La partícula no se borra: queda quieta hasta que su orbe arranca desde
+    // este mismo punto. El orbe es la continuación visual de la partícula.
+    drop.collectAt = startAt;
+    pushLootOrb(
+      drop.enemyId,
+      drop.fromPos,
+      drop.kind,
+      drop.amount,
+      startAt,
+      living,
+      drop.x,
+      drop.y,
+      drop.id
+    );
+    // Limpieza del estado cuando el orbe ya ha llegado a la aliada.
+    scheduleBattleTimeout(() => {
+      if (!battleState) return;
+      battleState.lootDrops = battleState.lootDrops.filter((d) => d !== drop);
+      battleState.onUpdateUI(battleState);
+    }, startAt - now + COMBAT_CONFIG.lootOrbTravelMs + 250);
   });
 
   battleState.onUpdateUI(battleState);
@@ -767,6 +917,14 @@ function waitForLootDelivery(onDone, minDelayMs = 0) {
   const started = Date.now();
   const poll = () => {
     if (!battleState) return;
+    // Recoge también las partículas que aparezcan a destiempo (por ejemplo, el
+    // resto del botín de un enemigo que muere justo al cerrar el turno).
+    if (
+      Array.isArray(battleState.lootDrops) &&
+      battleState.lootDrops.some((drop) => !drop.collectAt)
+    ) {
+      releasePendingLoot();
+    }
     const pending = Array.isArray(battleState.orbs) ? battleState.orbs.length : 0;
     const elapsed = Date.now() - started;
     if ((pending === 0 && elapsed >= minDelayMs) || elapsed > 9000) {
@@ -832,8 +990,22 @@ function pushZoneImpact(cells, element) {
 /**
  * Cierra la ventana de Overkill de un enemigo: desaparece y se comprueba la victoria.
  */
+/**
+ * La interfaz avisa de que la barra de vida ya se vació del todo. Hasta ese
+ * momento el enemigo no puede desaparecer ni empieza a contar su Overkill.
+ */
+export function notifyHpBarSettled(enemyId) {
+  if (!battleState) return;
+  const enemy = battleState.enemies.find((e) => e.id === enemyId);
+  if (!enemy || enemy.defeated || enemy.hp > 0 || enemy.hpBarSettled) return;
+  enemy.hpBarSettled = true;
+  scheduleOverkillDeath(enemy);
+}
+
 function finalizeEnemyDeath(enemy) {
   if (!battleState || enemy.defeated) return;
+  // El último resto de vida perdida también suelta su partícula antes de irse.
+  flushLootAccum(enemy);
   enemy.defeated = true;
   // La animación de derrota mantiene la casilla visible unos instantes.
   enemy.dyingAt = Date.now();
@@ -864,6 +1036,11 @@ function scheduleOverkillDeath(enemy) {
     if (!battleState || enemy.defeated || enemy.hp > 0) return;
     // Si hay un golpe aliado en camino, la ventana espera a que aterrice.
     if (battleState.pendingStrikes.length > 0) {
+      scheduleOverkillDeath(enemy);
+      return;
+    }
+    // Tampoco desaparece mientras su barra de vida sigue bajando.
+    if (!enemy.hpBarSettled) {
       scheduleOverkillDeath(enemy);
       return;
     }
@@ -916,6 +1093,8 @@ function applyDamageToEnemy(attacker, enemy, damage, elemMult, actionLabel) {
   if (!wasOverkill && enemy.hp === 0) {
     enemy.overkillProgress = 0;
     enemy.overkillCompleted = false;
+    // La interfaz avisará cuando la barra de vida haya terminado de bajar.
+    enemy.hpBarSettled = false;
     battleState.logs.unshift(
       `💀 ${enemy.name} entra en zona de Overkill: sigue golpeándolo para generar más botín.`
     );
@@ -939,7 +1118,7 @@ function applyDamageToEnemy(attacker, enemy, damage, elemMult, actionLabel) {
     const sp =
       hpDamage * cfg.lootSpPerDamage +
       lootableOverkillDamage * cfg.lootSpPerDamage * cfg.overkillLootMultiplier;
-    queueLootDrops(enemy, heal, sp, Math.ceil(totalDamage / cfg.lootOrbHpChunk));
+    queueLootDrops(enemy, heal, sp, totalDamage);
   }
 
   if (enemy.hp <= 0) scheduleOverkillDeath(enemy);
@@ -1027,24 +1206,25 @@ function pickPriorityTarget(ally, targetableEnemies) {
   return nearest.reduce((best, e) => (best.hp <= e.hp ? best : e), nearest[0]);
 }
 
-function resolveNormalTargets(ally, targetableEnemies) {
+/**
+ * Fija el objetivo del ataque normal justo al activarlo. Si el jugador cambia
+ * la marca después, el golpe sigue yendo al enemigo que había en ese momento.
+ */
+function pickNormalAttackTarget(ally, targetableEnemies) {
   if (battleState?.lockedTargetEnemyId) {
     const locked = targetableEnemies.find((e) => e.id === battleState.lockedTargetEnemyId);
-    if (locked) return [locked];
-    battleState.lockedTargetEnemyId = null;
+    if (locked) return locked;
   }
 
   // Ataques consecutivos comparten el objetivo fijado al empezar el golpe.
   if (battleState?.activeGroupTargetId) {
     const shared = targetableEnemies.find((e) => e.id === battleState.activeGroupTargetId);
-    if (shared) return [shared];
-    battleState.activeGroupTargetId = null;
+    if (shared) return shared;
   }
 
   const target = pickPriorityTarget(ally, targetableEnemies);
-  if (!target) return [];
-  if (battleState) battleState.activeGroupTargetId = target.id;
-  return [target];
+  if (target && battleState) battleState.activeGroupTargetId = target.id;
+  return target;
 }
 
 function checkAutoEndPlayerTurn() {
@@ -1231,10 +1411,18 @@ export function performAllyNormalAttack(charId, fromAuto = false) {
   playAttack();
   const effStats = evaluateEffectiveAllyStats(ally, battleState.allies, battleState.leaderSkill);
 
+  // El objetivo se guarda ahora: cambiarlo antes del impacto no lo desvía.
+  const chosen = pickNormalAttackTarget(ally, targetable);
+  if (!chosen) return;
+  const targetEnemyId = chosen.id;
+
   scheduleAllyStrike(
     ally,
     effStats,
-    (currentTargetable) => resolveNormalTargets(ally, currentTargetable),
+    (currentTargetable) => {
+      const target = currentTargetable.find((e) => e.id === targetEnemyId);
+      return target ? [target] : [];
+    },
     (targets) => (targets.length > 1 ? 0.78 : 1.0),
     '⚔️',
     (targets) => {
@@ -1770,6 +1958,8 @@ export function executeEndTurn() {
     //    cada partícula sale del enemigo y viaja a una aliada al azar.
     scheduleBattleTimeout(() => {
       if (!battleState || battleState.phase !== 'player') return;
+      // Todo el goteo pendiente sale ahora: ya no hay más ataques que esperar.
+      flushLootQueues();
       releasePendingLoot();
       battleState.onUpdateUI(battleState);
 
@@ -1807,6 +1997,7 @@ function checkWaveStatus() {
   battleState.pendingEndTurn = true;
   battleState.onUpdateUI(battleState);
   // Las últimas partículas llegan antes de cerrar la batalla.
+  flushLootQueues();
   releasePendingLoot();
   waitForLootDelivery(() => {
     if (battleState) finishBattle(true);
@@ -1829,6 +2020,7 @@ function advanceWave() {
   battleState.onUpdateUI(battleState);
 
   // Las partículas acumuladas llegan a las aliadas antes de la nueva oleada.
+  flushLootQueues();
   releasePendingLoot();
   waitForLootDelivery(() => {
     if (!battleState) return;

@@ -366,17 +366,26 @@ COMBAT.CSS — Tablero táctico 3x3 medieval, claro y cómodo de leer
   box-shadow: 0 0 14px rgba(212, 162, 76, 0.45), inset 0 0 0 1px rgba(201, 74, 63, 0.45);
 }
 
+/* Marca de objetivo fijado: solo un emoji redondo en la esquina, sin texto
+   que se superponga al retrato del enemigo. */
 .target-lock-badge {
   position: absolute;
   top: 4px;
   right: 4px;
-  font-size: 0.62rem;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  padding: 0;
+  font-size: 0.66rem;
   font-weight: 800;
-  padding: 1px 6px;
-  border-radius: 4px;
+  line-height: 1;
+  border-radius: 50%;
   background: linear-gradient(180deg, #c9963b, #94661d);
   color: #16100a;
-  letter-spacing: 0.02em;
+  box-shadow: 0 0 8px rgba(212, 162, 76, 0.75);
+  pointer-events: none;
+  z-index: 2;
 }
 
 /* Menú flotante al mantener pulsado (Skill arriba / Charge abajo) */
@@ -531,6 +540,7 @@ COMBAT.CSS — Tablero táctico 3x3 medieval, claro y cómodo de leer
 }
 
 .hp-bar {
+  position: relative;
   width: 100%;
   height: 6px;
   background: rgba(10, 8, 5, 0.75);
@@ -541,6 +551,7 @@ COMBAT.CSS — Tablero táctico 3x3 medieval, claro y cómodo de leer
 
 /* El ancho lo mueve ui.js fotograma a fotograma: sin transición CSS. */
 .hp-fill {
+  width: 0;
   height: 100%;
   background: linear-gradient(90deg, #4b8556, #6fb37b);
   will-change: width;
@@ -550,8 +561,13 @@ COMBAT.CSS — Tablero táctico 3x3 medieval, claro y cómodo de leer
   background: linear-gradient(90deg, #9e352d, #cf564b);
 }
 
+/* La vida se drena de derecha a izquierda: la barra de Overkill crece en esa
+   misma dirección, empezando pegada al borde derecho. */
 .hp-fill.overkill {
-  background: linear-gradient(90deg, #b83737, #d4a24c);
+  position: absolute;
+  top: 0;
+  right: 0;
+  background: linear-gradient(270deg, #d4a24c, #b83737);
 }
 
 /* Panel inferior de mando: Tarjetas + Crónica */
@@ -1293,21 +1309,22 @@ ORBES DE BOTÍN — viajan del enemigo golpeado hasta la aliada
   z-index: 115;
 }
 
+/* Mismo tamaño y aspecto que la partícula caída: al arrancar el vuelo no hay
+   ningún salto visual, la partícula simplemente empieza a moverse. */
 .loot-orb {
   position: fixed;
   transform: translate(-50%, -50%);
-  width: 17px;
-  height: 17px;
+  width: 13px;
+  height: 13px;
   display: grid;
   place-items: center;
-  font-size: 0.62rem;
+  font-size: 0.5rem;
   font-weight: 900;
   line-height: 1;
   border-radius: 50%;
   transition-property: left, top;
   transition-timing-function: cubic-bezier(0.42, 0.05, 0.58, 0.95);
   will-change: left, top;
-  animation: orbPop 0.26s ease-out;
 }
 
 /* Partículas de HP y SP que caen del enemigo antes de viajar a las aliadas.
@@ -1349,8 +1366,9 @@ ORBES DE BOTÍN — viajan del enemigo golpeado hasta la aliada
 
 @keyframes lootDropFall {
   0% { opacity: 0; transform: translate(-50%, calc(-50% - 12px)) scale(0.5); }
-  45% { opacity: 0.85; transform: translate(-50%, -50%) scale(1); }
-  100% { opacity: 0.55; transform: translate(-50%, calc(-50% + 4px)) scale(0.94); }
+  45% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  /* Se queda visible y quieta hasta que la recoges: no se desvanece. */
+  100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 }
 
 .loot-orb.heal {
@@ -1415,6 +1433,11 @@ DERROTA — animación propia al caer un personaje o un enemigo
 
 .grid-cell.unit-defeated {
   pointer-events: none;
+}
+
+/* La caída anima solo el contenido de la casilla. La capa de efectos (partículas
+   de botín) queda fuera, así no se vuelve gris ni se desvanece con el enemigo. */
+.grid-cell.unit-defeated .cell-content {
   animation: unitDefeat 0.95s ease-in forwards;
 }
 
@@ -1482,4 +1505,445 @@ EFECTIVIDAD DEL TIPO — flecha sobre cada personaje al marcar un objetivo
   top: 26px;
   left: 4px;
   z-index: 3;
+}
+
+/* ==========================================================================
+MÓVIL — el combate entero cabe en una pantalla, sin deslizar
+========================================================================== */
+
+@media (max-width: 760px) {
+  body.combat-active {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  /* Se descuenta el alto del menú inferior, que va fijo encima de la pantalla. */
+  body.combat-active .app-shell {
+    height: calc(100dvh - 54px);
+    min-height: 0;
+    padding-bottom: 0;
+  }
+
+  body.combat-active .top-bar {
+    flex: 0 0 auto;
+  }
+
+  /* En combate móvil el título sobra: el espacio es para el tablero y la crónica. */
+  body.combat-active .player-brand {
+    display: none;
+  }
+
+  body.combat-active .top-bar {
+    padding: 0.3rem 0.45rem;
+  }
+
+  body.combat-active .screen-container {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0.35rem 0.4rem;
+  }
+
+  body.combat-active #screen-combat.active {
+    display: flex;
+    flex-direction: column;
+    gap: 0.32rem;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  body.combat-active .combat-header {
+    margin-bottom: 0;
+    gap: 0.3rem;
+    flex: 0 0 auto;
+  }
+
+  body.combat-active .combat-header h2 {
+    font-size: 0.8rem;
+  }
+
+  body.combat-active .badge-turn {
+    margin-top: 0.1rem;
+    font-size: 0.62rem;
+    padding: 0.1rem 0.4rem;
+  }
+
+  body.combat-active .combat-controls {
+    gap: 0.28rem;
+  }
+
+  body.combat-active .combat-controls button {
+    padding: 0.28rem 0.45rem;
+    font-size: 0.68rem;
+  }
+
+  /* En móvil no hace falta el botón de pantalla completa. */
+  body.combat-active #btn-fullscreen {
+    display: none;
+  }
+
+  /* El HUD se reparte en varias filas: todos los datos se ven sin deslizar. */
+  body.combat-active .combat-tactical-hud {
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    overflow: visible;
+    margin-bottom: 0;
+    padding: 0.18rem 0.4rem;
+    gap: 0.22rem;
+    font-size: 0.58rem;
+    line-height: 1.25;
+  }
+
+  body.combat-active .combat-tactical-hud .hud-pill {
+    flex: 1 1 auto;
+    white-space: normal;
+    min-width: 0;
+  }
+
+  /* La pista larga de ayuda sobra en móvil: los datos de combate ya están arriba
+     y el detalle vive en la Crónica. */
+  body.combat-active .combat-tactical-hud .hud-pill:last-child {
+    display: none;
+  }
+
+  body.combat-active .hud-pill {
+    padding: 0.1rem 0.4rem;
+    gap: 0.25rem;
+  }
+
+  body.combat-active .combat-spotlight {
+    top: 18%;
+    padding: 0.35rem 0.7rem;
+  }
+
+  body.combat-active .combat-spotlight .spotlight-avatar {
+    font-size: 1.2rem;
+  }
+
+  body.combat-active .combat-spotlight .spotlight-text {
+    font-size: 0.8rem;
+  }
+
+  /* Los dos tableros siguen uno al lado del otro: se ve todo de un vistazo. */
+  body.combat-active .battlefield {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    flex: 1 1 auto;
+    min-height: 0;
+    margin-bottom: 0;
+    gap: 0.35rem;
+  }
+
+  body.combat-active .grid-wrapper {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 0.3rem 0.32rem;
+  }
+
+  body.combat-active .grid-title-row {
+    margin-bottom: 0.2rem;
+    gap: 0.2rem;
+  }
+
+  body.combat-active .grid-title-row h3 {
+    font-size: 0.66rem;
+    white-space: nowrap;
+  }
+
+  body.combat-active .gesture-chips,
+  body.combat-active .grid-subnote {
+    display: none;
+  }
+
+  /* Las dos leyendas miden lo mismo: una sola línea fija. Así los dos tableros
+     tienen la misma altura y la cuadrícula enemiga no crece de más. */
+  body.combat-active .column-bonuses-legend {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.2rem;
+    height: 1.25em;
+    margin-bottom: 0.18rem;
+    overflow: hidden;
+    white-space: nowrap;
+    font-size: 0.46rem;
+    line-height: 1.25;
+  }
+
+  body.combat-active .column-bonuses-legend span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* En el tablero aliado el texto largo se abrevia para que quepa en una línea. */
+  body.combat-active .grid-wrapper:not(.enemy-wrapper) .column-bonuses-legend span {
+    font-size: 0;
+  }
+
+  body.combat-active .grid-wrapper:not(.enemy-wrapper) .column-bonuses-legend span::before {
+    font-size: 0.46rem;
+  }
+
+  body.combat-active .grid-wrapper:not(.enemy-wrapper) .column-bonuses-legend span:nth-child(1)::before {
+    content: 'R · DEF+5%';
+  }
+
+  body.combat-active .grid-wrapper:not(.enemy-wrapper) .column-bonuses-legend span:nth-child(2)::before {
+    content: 'C · CUR+5%';
+  }
+
+  body.combat-active .grid-wrapper:not(.enemy-wrapper) .column-bonuses-legend span:nth-child(3)::before {
+    content: 'V · ATK+5%';
+  }
+
+  body.combat-active .tactical-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 0.28rem;
+  }
+
+  body.combat-active .grid-cell {
+    min-height: 0;
+    padding: 0.12rem 0.1rem 0.16rem;
+    overflow: hidden;
+    border-radius: 5px;
+  }
+
+  body.combat-active .element-tag {
+    font-size: 0.45rem;
+    padding: 0 0.2rem;
+  }
+
+  /* Hueco bajo la etiqueta de elemento y la insignia de estado: el retrato y el
+     nombre ya no se pisan con ellas. */
+  body.combat-active .cell-content {
+    padding-top: 0.85rem;
+  }
+
+  /* Ninguna pieza de la casilla se comprime: si falta alto, se recorta abajo,
+     pero el nombre nunca queda cortado a media línea. */
+  body.combat-active .cell-content > * {
+    flex-shrink: 0;
+  }
+
+  body.combat-active .unit-avatar {
+    font-size: 1.05rem;
+    margin-top: 0;
+  }
+
+  /* Los nombres largos pueden ocupar dos líneas: se ven completos. */
+  body.combat-active .unit-name {
+    font-size: 0.5rem;
+    line-height: 1.1;
+    white-space: normal;
+    overflow: hidden;
+    max-width: 100%;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    word-break: break-word;
+  }
+
+  /* El HP ya se ve en la barra; aquí se muestra el SP disponible. */
+  body.combat-active .unit-stat-mini {
+    display: flex;
+    justify-content: center;
+    font-size: 0.46rem;
+    line-height: 1.1;
+    padding: 0;
+    margin-top: 0.1rem;
+  }
+
+  body.combat-active .unit-stat-mini .hp-value {
+    display: none;
+  }
+
+  /* Etiquetas y emojis de estado se reparten por las esquinas, sin pisarse. */
+  body.combat-active .grid-cell .element-tag {
+    top: 1px;
+    left: 1px;
+    font-size: 0.5rem;
+    padding: 0 2px;
+  }
+
+  body.combat-active .acted-badge,
+  body.combat-active .casting-badge,
+  body.combat-active .charge-badge,
+  body.combat-active .defeat-badge {
+    top: 1px;
+    right: 1px;
+    max-width: 72%;
+    font-size: 0.42rem;
+    padding: 0 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  body.combat-active .target-lock-badge {
+    top: 1px;
+    right: 1px;
+    width: 15px;
+    height: 15px;
+    font-size: 0.58rem;
+  }
+
+  /* Partículas de botín más pequeñas: caben sin tapar al enemigo. */
+  body.combat-active .loot-drop,
+  body.combat-active .loot-orb {
+    width: 9px;
+    height: 9px;
+    font-size: 0.34rem;
+  }
+
+  body.combat-active .grid-cell .effect-mark {
+    top: auto;
+    bottom: 1px;
+    left: 1px;
+    font-size: 0.44rem;
+    padding: 0 2px;
+    line-height: 1.2;
+  }
+
+  body.combat-active .dmg-preview {
+    margin-top: 0.05rem;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  body.combat-active .hp-bar {
+    height: 4px;
+  }
+
+  body.combat-active .dmg-preview {
+    font-size: 0.44rem;
+    padding: 0 3px;
+  }
+
+  body.combat-active .overkill-badge,
+  body.combat-active .charge-badge,
+  body.combat-active .casting-badge,
+  body.combat-active .impact-popup {
+    font-size: 0.45rem;
+    padding: 0 3px;
+    top: 1px;
+    right: 1px;
+  }
+
+  body.combat-active .empty-slot-hint {
+    font-size: 0.5rem;
+  }
+
+  /* Órdenes y Crónica van lado a lado y ocupan todo el alto de su franja: cada
+     panel tiene scroll propio y no se monta uno sobre otro. */
+  body.combat-active .combat-bottom-deck {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+    gap: 0.4rem;
+    flex: 0 0 34%;
+    height: auto;
+    max-height: none;
+    min-height: 0;
+  }
+
+  body.combat-active .deck-panel,
+  body.combat-active .combat-center-panel {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: none;
+    padding: 0.35rem 0.45rem;
+    overflow: hidden;
+  }
+
+  body.combat-active .combat-center-panel {
+    flex: 1 1 auto;
+  }
+
+  body.combat-active .deck-title {
+    font-size: 0.66rem;
+    margin-bottom: 0.22rem;
+    padding-bottom: 0.16rem;
+    flex: 0 0 auto;
+  }
+
+  body.combat-active .combat-skills-bar {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    gap: 0.3rem;
+  }
+
+  body.combat-active .combat-log {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    font-size: 0.62rem;
+    gap: 0.25rem;
+  }
+
+  body.combat-active .skill-card-btn {
+    padding: 0.25rem 0.35rem;
+    gap: 0.15rem;
+  }
+
+  body.combat-active .skill-card-head {
+    font-size: 0.64rem;
+  }
+
+  body.combat-active .skill-card-meta,
+  body.combat-active .skill-preview,
+  body.combat-active .skill-preview strong {
+    font-size: 0.55rem;
+  }
+
+  body.combat-active .mini-action-btn {
+    padding: 0.16rem 0.2rem;
+    font-size: 0.55rem;
+  }
+
+  body.combat-active .log-entry {
+    padding: 0.22rem 0.35rem;
+  }
+}
+
+/* Móvil de poca altura (p. ej. 375x667): casillas más compactas para que el
+   nombre, el SP y la barra sigan entrando sin recortes. */
+@media (max-width: 760px) and (max-height: 720px) {
+  body.combat-active .cell-content {
+    padding-top: 0.5rem;
+  }
+
+  body.combat-active .unit-avatar {
+    font-size: 0.85rem;
+  }
+
+  body.combat-active .unit-name {
+    font-size: 0.44rem;
+  }
+
+  body.combat-active .unit-stat-mini {
+    font-size: 0.4rem;
+    margin-top: 0;
+  }
+
+  body.combat-active .hp-bar {
+    height: 3px;
+  }
+
+  body.combat-active .combat-header h2 {
+    font-size: 0.7rem;
+  }
+
+  /* Con poco alto, la franja inferior deja más sitio al tablero. */
+  body.combat-active .combat-bottom-deck {
+    flex-basis: 30%;
+  }
 }

@@ -5,7 +5,7 @@
  * SP individual, Fusion, daño flotante, colores por elemento y vista previa de daño.
  */
 
-import { getState, saveState } from './state.js?v=2026-12-10c';
+import { getState, saveState } from './state.js?v=2026-12-11n';
 import {
   getCharacterTemplate,
   getGridCoordinates,
@@ -13,7 +13,7 @@ import {
   ELEMENT_ICONS,
   ELEMENT_COLORS,
   MAX_INTIMACY_LEVEL
-} from './data-characters.js?v=2026-12-10c';
+} from './data-characters.js?v=2026-12-11n';
 import {
   calculateUnitStats,
   levelUpUnit,
@@ -25,7 +25,7 @@ import {
   ascensionShardCost,
   shardsToMaxStars,
   MAX_STARS
-} from './progression.js?v=2026-12-10c';
+} from './progression.js?v=2026-12-11n';
 import {
   handleAllyCellClick,
   performAllyNormalAttack,
@@ -36,8 +36,9 @@ import {
   moveOrSwapAlly,
   getPatternCells,
   getDamagePreview,
-  drainDurationMsFor
-} from './combat.js?v=2026-12-10c';
+  drainDurationMsFor,
+  notifyHpBarSettled
+} from './combat.js?v=2026-12-11n';
 import {
   playLevelUp,
   playAscend,
@@ -50,7 +51,7 @@ import {
   playLoot,
   playModalOpen,
   playModalClose
-} from './sfx.js?v=2026-12-10c';
+} from './sfx.js?v=2026-12-11n';
 
 let selectedFormationCharId = null;
 let activePointerSession = null;
@@ -58,7 +59,15 @@ let deferredBattleRender = null;
 
 const SWIPE_ACTION_PX = 26;
 const cutinNodes = new Map();
+
+/** Ancho a partir del cual la app usa la vista compacta de móvil. */
+const MOBILE_LAYOUT_QUERY = '(max-width: 760px)';
+
+function isMobileLayout() {
+  return window.matchMedia(MOBILE_LAYOUT_QUERY).matches;
+}
 const lootOrbNodes = new Map();
+const orbTargets = new Map();
 // Barras con drenaje progresivo: clave -> recorrido en curso y último valor visto.
 const hpDrainAnims = new Map();
 const hpLastShown = new Map();
@@ -150,18 +159,22 @@ export function renderRoster() {
         <span class="rarity-badge rarity-${tpl.rarity}">${tpl.rarity} · ${ELEMENT_ICONS[tpl.element]} ${tpl.element}</span>
         <span style="color: var(--accent-gold)">${'★'.repeat(unit.stars)}</span>
       </div>
-      <div class="char-portrait">${tpl.avatar}</div>
-      <div>
-        <strong>${tpl.name}</strong> <small style="color:var(--text-muted)">(Nv.${unit.level})</small>
-        <div class="char-stats-mini">
-          <span>❤️ HP ${stats.hp}</span>
-          <span>⚔️ ATK ${stats.atk}</span>
-          <span>🛡️ DEF ${stats.def}</span>
-          <span>💚 CUR ${stats.heal}</span>
+      <div class="char-parade">
+        <div class="char-portrait">${tpl.avatar}</div>
+        <div class="char-ident">
+          <strong>${tpl.name}</strong> <small style="color:var(--text-muted)">(Nv.${unit.level})</small>
+          <div class="char-stats-mini">
+            <span>❤️ HP ${stats.hp}</span>
+            <span>⚔️ ATK ${stats.atk}</span>
+            <span>🛡️ DEF ${stats.def}</span>
+            <span>💚 CUR ${stats.heal}</span>
+          </div>
         </div>
-        <div style="font-size:0.76rem;color:#9cc7a0;margin-top:0.45rem">🏔️ ${tpl.terrainSkill.desc}</div>
-        <div style="font-size:0.76rem;color:#b8d0e6;margin-top:2px">✨ <strong>${tpl.skillName}</strong> (${tpl.skillCost} SP): ${tpl.skillDesc}</div>
-        <div style="font-size:0.76rem;color:#e8c77b;margin-top:2px">👑 ${tpl.leaderSkill.desc}</div>
+      </div>
+      <div class="char-body">
+        <div class="char-terrain">🏔️ ${tpl.terrainSkill.desc}</div>
+        <div class="char-skill">✨ <strong>${tpl.skillName}</strong> (${tpl.skillCost} SP): ${tpl.skillDesc}</div>
+        <div class="char-leader">👑 ${tpl.leaderSkill.desc}</div>
         <div class="shard-row">🧩 Fragmentos: <strong>${unit.shards}</strong>${
           unit.stars < MAX_STARS
             ? ` · Ascender: ${ascendCost} · Faltan ${Math.max(0, shardsLeft - unit.shards)} para el máximo`
@@ -186,52 +199,170 @@ export function renderRoster() {
       </div>
     `;
 
-    card.querySelector('[data-lvl]').addEventListener('click', () => {
-      const res = levelUpUnit(unit.charId);
-      if (!res.ok) {
-        playError();
-        showModal('Recursos insuficientes', `<p>${res.msg}</p>`);
-        return;
-      }
-      playLevelUp();
-      updateTopBar();
-      renderRoster();
+    card.querySelector('[data-lvl]').addEventListener('click', (e) => {
+      e.stopPropagation();
+      handleLevelUp(unit.charId);
+    });
+    card.querySelector('[data-ascend]').addEventListener('click', (e) => {
+      e.stopPropagation();
+      handleAscend(unit.charId);
+    });
+    card.querySelector('[data-ult]').addEventListener('click', (e) => {
+      e.stopPropagation();
+      showUltimateInfo(tpl);
+    });
+    card.querySelector('[data-deploy]').addEventListener('click', (e) => {
+      e.stopPropagation();
+      selectForDeploy(unit.charId);
+    });
+    card.querySelector('[data-sec]').addEventListener('click', (e) => {
+      e.stopPropagation();
+      setActiveLeader(unit.charId);
     });
 
-    card.querySelector('[data-ascend]').addEventListener('click', () => {
-      const res = ascendUnitWithShards(unit.charId);
-      if (!res.ok) {
-        playError();
-        showModal('Fragmentos insuficientes', `<p>${res.msg}</p>`);
-        return;
-      }
-      playAscend();
-      // La siguiente ascensión cuesta más: se refresca la carta completa.
-      renderRoster();
-      showModal('¡Ascensión completada!', `<p><strong>${tpl.name}</strong> subió a <strong>${res.newStars}★</strong> y sus estadísticas mejoraron.</p>`);
-    });
-
-    card.querySelector('[data-ult]').addEventListener('click', () => showUltimateInfo(tpl));
-
-    card.querySelector('[data-deploy]').addEventListener('click', () => {
-      selectedFormationCharId = unit.charId;
-      playDeploy();
-      renderFormationEditor();
-    });
-
-    card.querySelector('[data-sec]').addEventListener('click', () => {
-      state.secretaryId = unit.charId;
-      saveState();
-      playConfirm();
-      renderLobbySecretary();
-      showModal(
-        'Líder actualizada',
-        `<p><strong>${tpl.name}</strong> ahora es tu representante y aplica <strong>${tpl.leaderSkill.desc}</strong> en combate.</p>`
-      );
+    // En móvil la carta es un resumen: al tocarla se abre la ficha con las acciones.
+    card.addEventListener('click', (e) => {
+      if (!isMobileLayout()) return;
+      if (e.target.closest('button')) return;
+      openCharacterSheet(unit.charId);
     });
 
     grid.appendChild(card);
   }
+}
+
+/* ==========================================================================
+ACCIONES COMPARTIDAS — las usan las cartas de escritorio y la ficha de móvil
+========================================================================== */
+
+/**
+ * Sube un nivel a la unidad. Con fromSheet la ficha abierta se repinta con los datos nuevos.
+ */
+function handleLevelUp(charId, fromSheet = false) {
+  const res = levelUpUnit(charId);
+  if (!res.ok) {
+    playError();
+    showModal('Recursos insuficientes', `<p>${res.msg}</p>`);
+    return;
+  }
+  playLevelUp();
+  updateTopBar();
+  renderRoster();
+  if (fromSheet && isMobileLayout()) openCharacterSheet(charId);
+}
+
+/**
+ * Gasta fragmentos para subir estrellas y avisa del nuevo nivel de estrellas.
+ */
+function handleAscend(charId) {
+  const tpl = getCharacterTemplate(charId);
+  const res = ascendUnitWithShards(charId);
+  if (!res.ok) {
+    playError();
+    showModal('Fragmentos insuficientes', `<p>${res.msg}</p>`);
+    return;
+  }
+  playAscend();
+  // La siguiente ascensión cuesta más: se refresca la carta completa.
+  renderRoster();
+  showModal(
+    '¡Ascensión completada!',
+    `<p><strong>${tpl ? tpl.name : 'La unidad'}</strong> subió a <strong>${res.newStars}★</strong> y sus estadísticas mejoraron.</p>`
+  );
+}
+
+/**
+ * Marca una unidad para colocarla en el tablero de formación.
+ */
+function selectForDeploy(charId) {
+  selectedFormationCharId = charId;
+  playDeploy();
+  closeModal();
+  renderFormationEditor();
+  if (isMobileLayout()) {
+    const panel = document.getElementById('formation-editor-panel');
+    if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+/**
+ * Fija la unidad como Líder (representante del Inicio).
+ */
+function setActiveLeader(charId) {
+  const state = getState();
+  const tpl = getCharacterTemplate(charId);
+  state.secretaryId = charId;
+  saveState();
+  playConfirm();
+  renderLobbySecretary();
+  showModal(
+    'Líder actualizada',
+    `<p><strong>${tpl.name}</strong> ahora es tu representante y aplica <strong>${tpl.leaderSkill.desc}</strong> en combate.</p>`
+  );
+}
+
+/**
+ * Ficha completa de un personaje en móvil: datos, y aquí sí, los botones de acción.
+ */
+export function openCharacterSheet(charId) {
+  const state = getState();
+  const unit = state.ownedUnits.find((u) => u.charId === charId);
+  const tpl = getCharacterTemplate(charId);
+  if (!unit || !tpl) return;
+
+  const stats = calculateUnitStats(unit);
+  const nextCost = unit.level * 200;
+  const isDeployed = unit.gridPos !== null && unit.gridPos >= 0;
+  const coords = isDeployed ? getGridCoordinates(unit.gridPos) : null;
+  const ascendCost = unit.stars < MAX_STARS ? ascensionShardCost(unit.stars) : 0;
+  const canAscend = unit.stars < MAX_STARS && unit.shards >= ascendCost;
+  const isLeader = state.secretaryId === charId;
+
+  showModal(
+    `${tpl.avatar} ${tpl.name}`,
+    `
+    <div class="char-sheet">
+      <div class="char-sheet-top">
+        <span class="rarity-badge rarity-${tpl.rarity}">${tpl.rarity} · ${ELEMENT_ICONS[tpl.element]} ${tpl.element}</span>
+        <span style="color:var(--accent-gold)">${'★'.repeat(unit.stars)}</span>
+        <span class="char-sheet-level">Nv.${unit.level}${isLeader ? ' · 👑 Líder' : ''}</span>
+      </div>
+      <div class="char-stats-mini">
+        <span>❤️ HP ${stats.hp}</span>
+        <span>⚔️ ATK ${stats.atk}</span>
+        <span>🛡️ DEF ${stats.def}</span>
+        <span>💚 CUR ${stats.heal}</span>
+      </div>
+      <div class="char-sheet-lines">
+        <div class="char-terrain">🏔️ ${tpl.terrainSkill.desc}</div>
+        <div class="char-skill">✨ <strong>${tpl.skillName}</strong> (${tpl.skillCost} SP): ${tpl.skillDesc}</div>
+        <div class="char-leader">👑 ${tpl.leaderSkill.desc}</div>
+        <div class="shard-row">🧩 Fragmentos: <strong>${unit.shards}</strong>${
+          unit.stars < MAX_STARS
+            ? ` · Ascender: ${ascendCost} · Faltan ${Math.max(0, shardsToMaxStars(unit) - unit.shards)} para el máximo`
+            : ' · Ascensión al máximo'
+        }</div>
+        <div class="shard-row">📌 ${isDeployed ? `En el tablero: ${COL_LABELS[coords.colName]}` : 'Sin desplegar'}</div>
+      </div>
+      <div class="sheet-actions">
+        <button class="btn-primary" data-sheet-lvl>⬆️ Nivel · 💰 ${nextCost}</button>
+        <button class="btn-accent" data-sheet-asc ${canAscend ? '' : 'disabled'}>${
+          unit.stars >= MAX_STARS ? '★ Estrellas al máximo' : `⭐ Ascender · 🧩 ${ascendCost}`
+        }</button>
+        <button class="btn-ghost" data-sheet-deploy>🧭 ${isDeployed ? 'Mover en el tablero' : 'Desplegar'}</button>
+        <button class="btn-ghost" data-sheet-ult>📖 Definitiva</button>
+        <button class="btn-ghost" data-sheet-sec ${isLeader ? 'disabled' : ''}>👑 ${isLeader ? 'Ya es Líder' : 'Fijar Líder'}</button>
+      </div>
+    </div>`,
+    'modal-sheet'
+  );
+
+  const box = document.getElementById('modal-content');
+  box.querySelector('[data-sheet-lvl]').addEventListener('click', () => handleLevelUp(charId, true));
+  box.querySelector('[data-sheet-asc]').addEventListener('click', () => handleAscend(charId));
+  box.querySelector('[data-sheet-deploy]').addEventListener('click', () => selectForDeploy(charId));
+  box.querySelector('[data-sheet-ult]').addEventListener('click', () => showUltimateInfo(tpl));
+  box.querySelector('[data-sheet-sec]').addEventListener('click', () => setActiveLeader(charId));
 }
 
 /**
@@ -395,45 +526,136 @@ export function renderIntimacyScreen() {
           </button>`
         }
       </div>
-      <div style="display:flex;flex-direction:column;gap:0.4rem;margin-top:0.3rem">
+      <div class="intimacy-scenes">
         ${scenesHtml}
       </div>
     `;
 
     card.querySelectorAll('[data-gift]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const mode = btn.dataset.gift;
-        const amount = mode === 'left' ? heartsLeft : mode === 'all' ? allHearts : 5;
-        const res = giftIntimacyEssence(unit.charId, amount);
-        if (!res.ok) {
-          playError();
-          showModal('Aviso', `<p>${res.msg}</p>`);
-          return;
-        }
-        updateTopBar();
-        renderIntimacyScreen();
-        if (res.leveledUp) playHeartLevelUp();
-        else playHeart();
-        if (res.leveledUp) {
-          showModal('¡Vínculo Fortalecido!', `<p>Tu afinidad con <strong>${tpl.name}</strong> ha subido a <strong>Nivel ${res.newLevel}</strong>.</p>`);
-        }
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleGift(unit.charId, btn.dataset.gift);
       });
     });
 
     card.querySelectorAll('[data-scene]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const lvl = Number(btn.dataset.scene);
-        const scene = tpl.intimacyScenes.find((s) => s.level === lvl);
-        playConfirm();
-        showModal(
-          `${tpl.name} — ${scene.title}`,
-          `<div class="scene-dialogue-box">${scene.text}</div>`
-        );
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showIntimacyScene(unit.charId, Number(btn.dataset.scene));
       });
+    });
+
+    // En móvil la carta es un resumen: al tocarla se abre la ficha de vínculo.
+    card.addEventListener('click', (e) => {
+      if (!isMobileLayout()) return;
+      if (e.target.closest('button')) return;
+      openIntimacySheet(unit.charId);
     });
 
     grid.appendChild(card);
   }
+}
+
+/**
+ * Entrega Esencia de Vínculo. Con fromSheet la ficha de móvil se repinta.
+ */
+function handleGift(charId, mode, fromSheet = false) {
+  const state = getState();
+  const unit = state.ownedUnits.find((u) => u.charId === charId);
+  const tpl = getCharacterTemplate(charId);
+  if (!unit || !tpl) return;
+
+  const heartsLeft = intimacyHeartsLeft(unit);
+  const allHearts = Math.min(state.resources.affectionEssence, intimacyHeartsToMax(unit));
+  const amount = mode === 'left' ? heartsLeft : mode === 'all' ? allHearts : 5;
+  const res = giftIntimacyEssence(charId, amount);
+  if (!res.ok) {
+    playError();
+    showModal('Aviso', `<p>${res.msg}</p>`);
+    return;
+  }
+  updateTopBar();
+  renderIntimacyScreen();
+  if (res.leveledUp) playHeartLevelUp();
+  else playHeart();
+  if (res.leveledUp) {
+    showModal('¡Vínculo Fortalecido!', `<p>Tu afinidad con <strong>${tpl.name}</strong> ha subido a <strong>Nivel ${res.newLevel}</strong>.</p>`);
+  } else if (fromSheet) {
+    openIntimacySheet(charId);
+  }
+}
+
+/**
+ * Abre el capítulo de vínculo desbloqueado.
+ */
+function showIntimacyScene(charId, level) {
+  const tpl = getCharacterTemplate(charId);
+  const scene = tpl?.intimacyScenes.find((s) => s.level === level);
+  if (!scene) return;
+  playConfirm();
+  showModal(`${tpl.name} — ${scene.title}`, `<div class="scene-dialogue-box">${scene.text}</div>`);
+}
+
+/**
+ * Ficha de vínculo en móvil: nivel, progreso, regalos y capítulos.
+ */
+export function openIntimacySheet(charId) {
+  const state = getState();
+  const unit = state.ownedUnits.find((u) => u.charId === charId);
+  const tpl = getCharacterTemplate(charId);
+  if (!unit || !tpl) return;
+
+  const atMax = unit.intimacyLevel >= MAX_INTIMACY_LEVEL;
+  const giftCost = intimacyGiftCost(unit);
+  const heartsLeft = intimacyHeartsLeft(unit);
+  const heartsOwned = state.resources.affectionEssence;
+  const allHearts = Math.min(heartsOwned, intimacyHeartsToMax(unit));
+  const expPct = atMax
+    ? 100
+    : Math.max(0, Math.min(100, (unit.intimacyExp / Math.max(1, giftCost)) * 100));
+  const scenesHtml = tpl.intimacyScenes
+    .map((sc) =>
+      unit.intimacyLevel >= sc.level
+        ? `<button class="btn-accent" data-sheet-scene="${sc.level}">📖 ${sc.title}</button>`
+        : `<button class="btn-ghost" disabled>🔒 Requiere Vínculo Nv.${sc.level}</button>`
+    )
+    .join('');
+
+  const giftsHtml = atMax
+    ? '<button class="btn-primary" disabled>💞 Vínculo al máximo</button>'
+    : `
+      <button class="btn-ghost" data-sheet-gift="5" ${heartsOwned < 1 ? 'disabled' : ''}>+5 💗</button>
+      <button class="btn-primary" data-sheet-gift="left" ${heartsLeft < 1 || heartsOwned < 1 ? 'disabled' : ''}>Completar nivel (${heartsLeft} 💗)</button>
+      <button class="btn-accent" data-sheet-gift="all" ${allHearts < 1 ? 'disabled' : ''}>Dar todo (${allHearts} 💗)</button>`;
+
+  showModal(
+    `${tpl.avatar} ${tpl.name}`,
+    `
+    <div class="char-sheet">
+      <div class="char-sheet-top">
+        <span class="rarity-badge rarity-${tpl.rarity}">${tpl.rarity} · ${ELEMENT_ICONS[tpl.element]} ${tpl.element}</span>
+        <span class="char-sheet-level">💗 Vínculo Nv.${unit.intimacyLevel}/${MAX_INTIMACY_LEVEL}</span>
+      </div>
+      <div class="intimacy-meter">
+        <div class="intimacy-fill" style="width:${expPct}%"></div>
+      </div>
+      <div class="intimacy-exp-line">
+        <span>${atMax ? 'Vínculo completo' : `${unit.intimacyExp} / ${giftCost} 💗`}</span>
+        <span>${atMax ? '💞' : `Faltan ${heartsLeft} 💗`}</span>
+      </div>
+      <div class="sheet-actions">${giftsHtml}</div>
+      <div class="intimacy-scenes">${scenesHtml}</div>
+    </div>`,
+    'modal-sheet'
+  );
+
+  const box = document.getElementById('modal-content');
+  box.querySelectorAll('[data-sheet-gift]').forEach((btn) => {
+    btn.addEventListener('click', () => handleGift(charId, btn.dataset.sheetGift, true));
+  });
+  box.querySelectorAll('[data-sheet-scene]').forEach((btn) => {
+    btn.addEventListener('click', () => showIntimacyScene(charId, Number(btn.dataset.sheetScene)));
+  });
 }
 
 function isPointInRect(x, y, rect, pad = 0) {
@@ -502,7 +724,11 @@ function startHpDrainLoop() {
       } else {
         hpDrainAnims.delete(key);
         // Al terminar la vida de un enemigo hay que pasar a su barra de Overkill.
-        if (key.endsWith(':hp')) finishedHpBar = true;
+        if (key.endsWith(':hp')) {
+          finishedHpBar = true;
+          // El enemigo no desaparece hasta que su barra de vida termina de bajar.
+          notifyHpBarSettled(key.slice(2, -3));
+        }
       }
     }
     if (active) hpDrainRaf = requestAnimationFrame(step);
@@ -541,7 +767,10 @@ function setHpDrainValue(key, target, paint, fromValue = null) {
 
   // Si la barra ya va hacia este mismo valor, solo se actualiza el modo de pintar.
   if (prev && Math.abs(prev.to - target) < 0.001) {
+    // El contenido de la casilla puede haberse vuelto a pintar: hay que
+    // aplicar el ancho ya mismo para no ver la barra llena un fotograma.
     prev.paint = paint;
+    paint(current);
     return;
   }
 
@@ -594,32 +823,46 @@ function syncLootOrbs(battle) {
   const activeIds = new Set(orbs.map((o) => o.id));
 
   for (const orb of orbs) {
-    if (lootOrbNodes.has(orb.id) || now < orb.startAt) continue;
-    const enemyGrid = document.getElementById('enemy-grid');
-    const allyGrid = document.getElementById('ally-grid');
-    if (!enemyGrid || !allyGrid) continue;
-    const fromEl = enemyGrid.querySelector(`[data-cell-index="${orb.fromPos}"]`);
-    const ally = battle.allies.find((a) => a.charId === orb.toCharId);
-    const toEl = ally ? allyGrid.querySelector(`[data-cell-index="${ally.pos}"]`) : null;
-    if (!fromEl || !toEl) continue;
+    let node = lootOrbNodes.get(orb.id);
+    if (!node) {
+      const enemyGrid = document.getElementById('enemy-grid');
+      const allyGrid = document.getElementById('ally-grid');
+      if (!enemyGrid || !allyGrid) continue;
+      const fromEl = enemyGrid.querySelector(`[data-cell-index="${orb.fromPos}"]`);
+      const ally = battle.allies.find((a) => a.charId === orb.toCharId);
+      const toEl = ally ? allyGrid.querySelector(`[data-cell-index="${ally.pos}"]`) : null;
+      if (!fromEl || !toEl) continue;
 
-    const fromRect = fromEl.getBoundingClientRect();
-    const toRect = toEl.getBoundingClientRect();
-    const node = document.createElement('div');
-    node.className = `loot-orb ${orb.kind}`;
-    node.textContent = orb.kind === 'heal' ? '✚' : '✦';
-    node.style.left = `${fromRect.left + fromRect.width / 2}px`;
-    node.style.top = `${fromRect.top + fromRect.height / 2}px`;
-    node.style.transitionDuration = `${Math.max(
-      120,
-      orb.arriveAt - Math.max(orb.startAt, now)
-    )}ms`;
-    layer.appendChild(node);
-    lootOrbNodes.set(orb.id, node);
+      const fromRect = fromEl.getBoundingClientRect();
+      const toRect = toEl.getBoundingClientRect();
+      // El orbe nace en el punto exacto donde cayó la partícula y se queda
+      // ahí quieto hasta que le toca volar: nunca desaparece antes de tiempo.
+      const fromX = Number.isFinite(orb.fromX) ? orb.fromX : 50;
+      const fromY = Number.isFinite(orb.fromY) ? orb.fromY : 50;
+      node = document.createElement('div');
+      node.className = `loot-orb ${orb.kind}`;
+      node.textContent = orb.kind === 'heal' ? '✚' : '✦';
+      node.style.left = `${fromRect.left + (fromRect.width * fromX) / 100}px`;
+      node.style.top = `${fromRect.top + (fromRect.height * fromY) / 100}px`;
+      node.dataset.launched = '0';
+      orbTargets.set(orb.id, {
+        left: `${toRect.left + toRect.width / 2}px`,
+        top: `${toRect.top + toRect.height / 2}px`
+      });
+      layer.appendChild(node);
+      lootOrbNodes.set(orb.id, node);
+    }
 
+    // La partícula espera en su sitio hasta su turno; entonces vuela desde
+    // ese mismo punto, sin fundirse ni reaparecer.
+    if (node.dataset.launched === '1' || now < orb.startAt) continue;
+    node.dataset.launched = '1';
+    const target = orbTargets.get(orb.id);
+    if (!target) continue;
+    node.style.transitionDuration = `${Math.max(120, orb.arriveAt - now)}ms`;
     requestAnimationFrame(() => {
-      node.style.left = `${toRect.left + toRect.width / 2}px`;
-      node.style.top = `${toRect.top + toRect.height / 2}px`;
+      node.style.left = target.left;
+      node.style.top = target.top;
     });
   }
 
@@ -627,6 +870,7 @@ function syncLootOrbs(battle) {
     if (!activeIds.has(id)) {
       node.remove();
       lootOrbNodes.delete(id);
+      orbTargets.delete(id);
     }
   }
 
@@ -647,6 +891,7 @@ function ensureOrbSyncTicker(battle) {
 function clearLootOrbs() {
   for (const node of lootOrbNodes.values()) node.remove();
   lootOrbNodes.clear();
+  orbTargets.clear();
   if (orbSyncTimer !== null) {
     clearTimeout(orbSyncTimer);
     orbSyncTimer = null;
@@ -827,6 +1072,9 @@ function syncCellFxLayer(fxEl, zones, drops) {
   }
 
   for (const drop of drops) {
+    // Recogida: su orbe ya arrancó desde este mismo punto, así que el orbe la
+    // sustituye sin que la partícula desaparezca antes de tiempo.
+    if (drop.collectAt && Date.now() >= drop.collectAt) continue;
     const key = `d${drop.id}`;
     keep.add(key);
     if (fxEl.querySelector(`[data-fx="${key}"]`)) continue;
@@ -1137,6 +1385,12 @@ export function renderCombatField(battle) {
   const isResolving = Boolean(battle.pendingEndTurn || battle.autoRunning || isEnemyPhase);
   const pendingCount = battle.pendingStrikes?.length || 0;
   const now = Date.now();
+  // Partículas ya recogidas (su orbe las sustituye en el mismo punto).
+  const orbDropIds = new Set(
+    (Array.isArray(battle.orbs) ? battle.orbs : [])
+      .map((orb) => orb.dropId)
+      .filter((id) => id !== null && id !== undefined)
+  );
 
   const previewRows = battle.lockedTargetEnemyId
     ? getDamagePreview(battle, battle.lockedTargetEnemyId)
@@ -1423,9 +1677,11 @@ export function renderCombatField(battle) {
 
     // Partículas de HP y SP caídas en esta casilla. Siguen visibles aunque el
     // enemigo ya haya desaparecido, hasta que se obtienen al cerrar el turno.
+    // Una partícula cuya recogida ya empezó la representa su orbe: no se
+    // dibujan las dos a la vez.
     const cellEnemyIds = new Set(battle.enemies.filter((e) => e.pos === i).map((e) => e.id));
     const dropsHere = (Array.isArray(battle.lootDrops) ? battle.lootDrops : []).filter(
-      (drop) => cellEnemyIds.has(drop.enemyId)
+      (drop) => cellEnemyIds.has(drop.enemyId) && !orbDropIds.has(drop.id)
     );
 
     const enemyFx = enemy ? battle.recentEnemyEffects?.[enemy.id] || null : null;
@@ -1447,15 +1703,27 @@ export function renderCombatField(battle) {
       }
 
       // La barra de vida termina de drenar antes de pasar a la de Overkill.
-      const hpDrained = currentDrainValue(`e:${enemy.id}:hp`, enemy.hp) <= 0.5;
-      const showOverkillBar = isOverkillPhase && hpDrained;
+      // Se mira el valor que se ve ahora mismo, no el de los datos: así la vida
+      // siempre baja de derecha a izquierda antes de que suba la de Overkill.
+      const hpKey = `e:${enemy.id}:hp`;
+      const overkillKey = `e:${enemy.id}:ok`;
+      const hpLeft = hpDrainAnims.has(hpKey)
+        ? currentDrainValue(hpKey, 0)
+        : hpLastShown.has(hpKey)
+        ? hpLastShown.get(hpKey)
+        : enemy.hp;
+      // Ya derrotado se sigue viendo su barra de Overkill, no una de vida vacía.
+      const showOverkillBar =
+        (isOverkillPhase || (isDying && enemy.overkillProgress > 0)) && hpLeft <= 0.5;
+      // La barra ya está en 0: desde aquí cuenta la ventana de Overkill.
+      if (showOverkillBar) notifyHpBarSettled(enemy.id);
       const barMax = showOverkillBar ? enemy.overkillMax : enemy.maxHp;
       const barTarget = showOverkillBar ? enemy.overkillProgress : enemy.hp;
-      const barKey = `e:${enemy.id}:${showOverkillBar ? 'ok' : 'hp'}`;
+      const barKey = showOverkillBar ? overkillKey : hpKey;
 
       let enemyTopRight = '';
       if (isLockedTarget) {
-        enemyTopRight = '<span class="target-lock-badge">🎯 OBJETIVO</span>';
+        enemyTopRight = '<span class="target-lock-badge" title="Objetivo fijado" aria-label="Objetivo fijado">🎯</span>';
       } else if (isOverkillComplete) {
         enemyTopRight = '<span class="overkill-badge">🏆 COMPLETO</span>';
       } else if (isDying) {
@@ -1497,7 +1765,9 @@ export function renderCombatField(battle) {
               : `HP ${shown}/${enemy.maxHp}`;
           }
         },
-        showOverkillBar ? 0 : null
+        // Solo la primera vez que aparece la barra empieza vacía; los golpes
+        // siguientes la siguen llenando desde donde está.
+        showOverkillBar && !hpLastShown.has(overkillKey) ? 0 : null
       );
 
       cell.onclick = isDying ? null : () => toggleEnemyTargetLock(enemy.id);
@@ -1646,6 +1916,16 @@ export function playGachaReveal(results, onDone) {
 }
 
 /**
+ * Cierra la ventana modal abierta, si hay alguna.
+ */
+export function closeModal() {
+  const overlay = document.getElementById('modal-overlay');
+  if (!overlay || overlay.classList.contains('hidden')) return;
+  overlay.classList.add('hidden');
+  playModalClose();
+}
+
+/**
  * Muestra una ventana modal limpia (sin usar alert/confirm nativos).
  */
 export function showModal(title, bodyHtml, variant = '') {
@@ -1662,20 +1942,19 @@ export function showModal(title, bodyHtml, variant = '') {
   overlay.classList.remove('hidden');
   playModalOpen();
 
-  const closeModal = () => {
-    overlay.classList.add('hidden');
-    playModalClose();
+  const closeThisModal = () => {
+    closeModal();
     overlay.removeEventListener('click', onBackdropClick);
     document.removeEventListener('keydown', onEscapeKey);
   };
   const onBackdropClick = (e) => {
-    if (e.target === overlay) closeModal();
+    if (e.target === overlay) closeThisModal();
   };
   const onEscapeKey = (e) => {
-    if (e.key === 'Escape') closeModal();
+    if (e.key === 'Escape') closeThisModal();
   };
 
-  document.getElementById('btn-close-modal').addEventListener('click', closeModal);
+  document.getElementById('btn-close-modal').addEventListener('click', closeThisModal);
   overlay.addEventListener('click', onBackdropClick);
   document.addEventListener('keydown', onEscapeKey);
 }

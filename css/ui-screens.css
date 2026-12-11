@@ -523,6 +523,84 @@ UI-SCREENS.CSS — Lobby, Gacha, Cuartel e Intimidad (Estética Medieval)
   flex: 1 1 auto;
 }
 
+/* En escritorio estos grupos no crean caja: la carta se ve igual que antes.
+   En móvil se convierten en una fila compacta (retrato + nombre + stats). */
+.char-parade,
+.char-ident,
+.char-body {
+  display: contents;
+}
+
+.char-terrain {
+  font-size: 0.76rem;
+  color: #9cc7a0;
+  margin-top: 0.45rem;
+}
+
+.char-skill {
+  font-size: 0.76rem;
+  color: #b8d0e6;
+  margin-top: 2px;
+}
+
+.char-leader {
+  font-size: 0.76rem;
+  color: #e8c77b;
+  margin-top: 2px;
+}
+
+.intimacy-scenes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 0.3rem;
+}
+
+/* Ficha de personaje y de vínculo (ventana de móvil) */
+.char-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.char-sheet-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.char-sheet-level {
+  margin-left: auto;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #f3dba4;
+}
+
+.char-sheet-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.84rem;
+}
+
+.char-sheet .shard-row {
+  margin-top: 0;
+}
+
+.sheet-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.sheet-actions > button {
+  justify-content: center;
+  text-align: center;
+  font-size: 0.82rem;
+  padding: 0.55rem 0.5rem;
+}
+
 /* Botones de la carta: texto corto arriba y coste debajo, sin desbordar */
 .lvl-btn {
   display: flex;
@@ -1129,4 +1207,212 @@ code {
   padding: 0.1rem 0.35rem;
   border-radius: 4px;
   color: #f3dba4;
+}
+
+/* ==========================================================================
+MÓVIL — listas compactas y ficha al tocar (el aspecto de PC no cambia)
+========================================================================== */
+
+@media (max-width: 760px) {
+  .section-header {
+    margin-bottom: 0.8rem;
+  }
+
+  .section-header h2 {
+    font-size: 1.05rem;
+  }
+
+  .section-header p {
+    font-size: 0.82rem;
+  }
+
+  /* Lobby */
+  .lobby-hero {
+    gap: 0.8rem;
+  }
+
+  .lobby-card-showcase {
+    padding: 0.9rem 0.85rem;
+    gap: 0.5rem;
+  }
+
+  .secretary-art {
+    font-size: 3rem;
+    padding: 0.2rem 0.6rem;
+  }
+
+  .lore-banner {
+    padding: 0.85rem 0.9rem;
+  }
+
+  .lore-banner p {
+    font-size: 0.86rem;
+    line-height: 1.45;
+  }
+
+  .action-card {
+    padding: 0.8rem 0.9rem;
+  }
+
+  .action-icon {
+    font-size: 1.35rem;
+    margin-bottom: 0.2rem;
+  }
+
+  .save-controls {
+    gap: 0.4rem;
+  }
+
+  /* Tarjetas del Cuartel y de Vínculos: resumen compacto */
+  .cards-grid {
+    gap: 0.6rem;
+  }
+
+  .char-card {
+    padding: 0.6rem 0.65rem;
+    gap: 0.35rem;
+    cursor: pointer;
+  }
+
+  .char-card:hover {
+    transform: none;
+  }
+
+  .rarity-badge {
+    font-size: 0.64rem;
+    padding: 0.12rem 0.4rem;
+  }
+
+  .char-card-top {
+    font-size: 0.72rem;
+  }
+
+  .char-parade {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+  }
+
+  .char-ident {
+    display: block;
+    min-width: 0;
+    font-size: 0.9rem;
+  }
+
+  .char-ident strong {
+    font-size: 0.98rem;
+  }
+
+  .char-portrait {
+    flex: 0 0 auto;
+    width: 60px;
+    font-size: 2rem;
+    padding: 0.12rem;
+  }
+
+  .char-card[data-element] .char-portrait {
+    border-radius: 10px;
+  }
+
+  .char-stats-mini {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.1rem 0.5rem;
+    margin-top: 0.2rem;
+    font-size: 0.68rem;
+  }
+
+  /* El detalle largo y los botones viven ahora en la ficha modal. */
+  .char-body,
+  .char-card-actions,
+  .char-card > .intimacy-actions,
+  .char-card > .intimacy-scenes {
+    display: none;
+  }
+
+  /* El último botón de la ficha ocupa las dos columnas cuando queda solo
+     (Fijar Líder, Dar todo). */
+  .sheet-actions > button:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .char-card::after {
+    content: 'Ver ficha y acciones ▸';
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    text-align: right;
+  }
+
+  #intimacy-grid .char-card::after {
+    content: 'Ver vínculo y regalos ▸';
+  }
+
+  /* Vínculos: retrato a la izquierda y la barra al lado, sin huecos vacíos. */
+  #intimacy-grid .char-card {
+    display: grid;
+    grid-template-columns: 62px minmax(0, 1fr);
+    grid-template-areas:
+      'top top'
+      'portrait meter'
+      'portrait exp'
+      'hint hint';
+    column-gap: 0.6rem;
+    row-gap: 0.3rem;
+    align-items: center;
+  }
+
+  #intimacy-grid .char-card-top {
+    grid-area: top;
+  }
+
+  #intimacy-grid .char-portrait {
+    grid-area: portrait;
+  }
+
+  #intimacy-grid .intimacy-meter {
+    grid-area: meter;
+    height: 7px;
+  }
+
+  #intimacy-grid .intimacy-exp-line {
+    grid-area: exp;
+    margin-top: 0;
+    font-size: 0.72rem;
+  }
+
+  #intimacy-grid .char-card::after {
+    grid-area: hint;
+  }
+
+  /* Formación */
+  .formation-panel {
+    padding: 0.8rem;
+    gap: 0.75rem;
+    margin-bottom: 0.9rem;
+  }
+
+  .formation-panel h3 {
+    font-size: 1rem;
+  }
+
+  .formation-mini-grid {
+    max-width: 260px;
+    margin: 0 auto;
+  }
+
+  /* Guía */
+  .guide-tabs {
+    gap: 0.3rem;
+    margin-bottom: 0.9rem;
+  }
+
+  .guide-tab-btn {
+    padding: 0.4rem 0.6rem;
+    font-size: 0.76rem;
+  }
+
+  .guide-formula,
+  .elem-cycle {
+    font-size: 0.8rem;
+  }
 }

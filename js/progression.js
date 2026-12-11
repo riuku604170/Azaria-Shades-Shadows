@@ -4,8 +4,8 @@
  * e incremento de Intimidad con desbloqueo de escenas.
  */
 
-import { getCharacterTemplate, MAX_INTIMACY_LEVEL } from './data-characters.js?v=2026-12-10c';
-import { getState, saveState } from './state.js?v=2026-12-10c';
+import { getCharacterTemplate, MAX_INTIMACY_LEVEL } from './data-characters.js?v=2026-12-11n';
+import { getState, saveState } from './state.js?v=2026-12-11n';
 
 /**
  * Calcula HP, ATK, DEF y HEAL reales según nivel, estrellas e intimidad.

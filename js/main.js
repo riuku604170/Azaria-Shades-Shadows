@@ -4,8 +4,8 @@
  * los eventos de combate (Fase, Auto), invocación gacha y guardado de partida.
  */
 
-import { resetState, exportSaveToFile, importSaveFromFile } from './state.js?v=2026-12-10c';
-import { startBattle, executeEndTurn, toggleAuto, abortBattle } from './combat.js?v=2026-12-10c';
+import { resetState, exportSaveToFile, importSaveFromFile } from './state.js?v=2026-12-11n';
+import { startBattle, executeEndTurn, toggleAuto, abortBattle } from './combat.js?v=2026-12-11n';
 import {
   performGachaPull,
   getGachaRates,
@@ -17,9 +17,9 @@ import {
   BASE_RATES,
   RARITY_ORDER,
   HEARTS_BY_RARITY
-} from './gacha.js?v=2026-12-10c';
-import { unlockAudio, toggleSound, isSoundEnabled, playUiClick, playGachaPull, playNav, playError } from './sfx.js?v=2026-12-10c';
-import { renderGuideScreen } from './guide.js?v=2026-12-10c';
+} from './gacha.js?v=2026-12-11n';
+import { unlockAudio, toggleSound, isSoundEnabled, playUiClick, playGachaPull, playNav, playError } from './sfx.js?v=2026-12-11n';
+import { renderGuideScreen } from './guide.js?v=2026-12-11n';
 import {
   updateTopBar,
   renderLobbySecretary,
@@ -29,7 +29,7 @@ import {
   clearCombatPresentation,
   playGachaReveal,
   showModal
-} from './ui.js?v=2026-12-10c';
+} from './ui.js?v=2026-12-11n';
 
 /**
  * Cambia de pantalla activa y actualiza su contenido.
