@@ -18,8 +18,10 @@ import {
   setActiveTeam,
   setTeamLeader,
   deployUnit,
-  undeployUnit
-} from './state.js?v=2026-12-11z2';
+  undeployUnit,
+  hasClearedStage
+} from './state.js?v=2026-12-12a7';
+import { ACTS, STAGE_LEVELS, isStageUnlocked } from './data-stages.js?v=2026-12-12a7';
 import {
   getCharacterTemplate,
   getGridCoordinates,
@@ -27,7 +29,7 @@ import {
   ELEMENT_ICONS,
   ELEMENT_COLORS,
   MAX_INTIMACY_LEVEL
-} from './data-characters.js?v=2026-12-11z2';
+} from './data-characters.js?v=2026-12-12a7';
 import {
   calculateUnitStats,
   levelUpUnit,
@@ -39,7 +41,7 @@ import {
   ascensionShardCost,
   shardsToMaxStars,
   MAX_STARS
-} from './progression.js?v=2026-12-11z2';
+} from './progression.js?v=2026-12-12a7';
 import {
   handleAllyCellClick,
   performAllyNormalAttack,
@@ -50,10 +52,10 @@ import {
   moveOrSwapAlly,
   getPatternCells,
   getDamagePreview,
-  STAGE_LEVELS,
+  skillHasNoEnemyTarget,
   drainDurationMsFor,
   notifyHpBarSettled
-} from './combat.js?v=2026-12-11z2';
+} from './combat.js?v=2026-12-12a7';
 import {
   playLevelUp,
   playAscend,
@@ -66,10 +68,38 @@ import {
   playLoot,
   playModalOpen,
   playModalClose
-} from './sfx.js?v=2026-12-11z2';
+} from './sfx.js?v=2026-12-12a7';
 
 let selectedFormationCharId = null;
 let activePointerSession = null;
+// Filtros del Cuartel: se conservan entre repintados y partidas.
+const ROSTER_PREFS_KEY = 'astral_echoes_roster_prefs_v1';
+
+function loadRosterFilters() {
+  const base = { rarity: 'all', element: 'all', level: 'desc' };
+  try {
+    const raw = JSON.parse(localStorage.getItem(ROSTER_PREFS_KEY) || 'null');
+    if (!raw || typeof raw !== 'object') return base;
+    if (['all', 'SSR', 'SR', 'R'].includes(raw.rarity)) base.rarity = raw.rarity;
+    if (raw.element === 'all' || Object.keys(ELEMENT_ICONS).includes(raw.element)) base.element = raw.element;
+    if (['desc', 'asc'].includes(raw.level)) base.level = raw.level;
+  } catch (err) {
+    console.error('No se pudieron leer los filtros del Cuartel:', err);
+  }
+  return base;
+}
+
+function saveRosterFilters() {
+  try {
+    localStorage.setItem(ROSTER_PREFS_KEY, JSON.stringify(rosterFilters));
+  } catch (err) {
+    console.error('No se pudieron guardar los filtros del Cuartel:', err);
+  }
+}
+
+let rosterFilters = loadRosterFilters();
+// Última vez que terminó un arrastre de formación: evita el clic de retirada.
+let formationDragEndAt = 0;
 let deferredBattleRender = null;
 
 const SWIPE_ACTION_PX = 26;
@@ -147,16 +177,208 @@ export function renderLobbySecretary() {
 }
 
 /**
+ * Unidades del Cuartel en orden de pintado: primero el equipo activo (siempre,
+ * aunque el filtro no las incluya) y después el resto según el filtro y el orden.
+ */
+function getRosterDisplayUnits() {
+  const state = getState();
+  const all = state.ownedUnits.filter((u) => getCharacterTemplate(u.charId));
+  const teamIds = getActiveTeamMembers().map((m) => m.charId);
+
+  const naturalRank = (u) => all.indexOf(u);
+
+  const inTeam = teamIds.map((id) => all.find((u) => u.charId === id)).filter(Boolean);
+  const matchesFilter = (u) => {
+    const tpl = getCharacterTemplate(u.charId);
+    if (rosterFilters.rarity !== 'all' && tpl.rarity !== rosterFilters.rarity) return false;
+    if (rosterFilters.element !== 'all' && tpl.element !== rosterFilters.element) return false;
+    return true;
+  };
+
+  const others = all.filter((u) => !teamIds.includes(u.charId) && matchesFilter(u));
+  others.sort((a, b) => {
+    if (rosterFilters.level === 'asc') return a.level - b.level || naturalRank(a) - naturalRank(b);
+    return b.level - a.level || naturalRank(a) - naturalRank(b);
+  });
+
+  return [...inTeam, ...others];
+}
+
+/**
+ * Barra de filtros del Cuartel: rareza, tipo y orden por nivel.
+ */
+function renderRosterToolbar() {
+  const box = document.getElementById('roster-toolbar');
+  if (!box) return;
+
+  const all = getState().ownedUnits.filter((u) => getCharacterTemplate(u.charId));
+  const countOf = (pred) => all.filter(pred).length;
+  const option = (value, label, selected) =>
+    `<option value="${value}"${value === selected ? ' selected' : ''}>${label}</option>`;
+
+  const rarityOptions = [
+    option('all', `Todas (${all.length})`, rosterFilters.rarity),
+    option('SSR', `SSR (${countOf((u) => getCharacterTemplate(u.charId).rarity === 'SSR')})`, rosterFilters.rarity),
+    option('SR', `SR (${countOf((u) => getCharacterTemplate(u.charId).rarity === 'SR')})`, rosterFilters.rarity),
+    option('R', `R (${countOf((u) => getCharacterTemplate(u.charId).rarity === 'R')})`, rosterFilters.rarity)
+  ].join('');
+
+  const elementOptions = [
+    option('all', 'Todos', rosterFilters.element),
+    ...Object.entries(ELEMENT_ICONS).map(([element, icon]) =>
+      option(element, `${icon} ${element}`, rosterFilters.element)
+    )
+  ].join('');
+
+  const levelOptions = [
+    option('desc', 'Mejor a peor', rosterFilters.level),
+    option('asc', 'Peor a mejor', rosterFilters.level)
+  ].join('');
+
+  box.innerHTML = `
+    <div class="roster-toolbar-head">
+      <span class="roster-toolbar-title">🛡️ <strong>${all.length}</strong> personajes</span>
+      <span class="roster-toolbar-hint">Filtra para encontrar antes a tus personajes.</span>
+    </div>
+    <div class="roster-toolbar-filters">
+      <label class="roster-field">Rareza<select id="roster-filter-rarity">${rarityOptions}</select></label>
+      <label class="roster-field">Tipo<select id="roster-filter-element">${elementOptions}</select></label>
+      <label class="roster-field">Nivel<select id="roster-filter-level">${levelOptions}</select></label>
+    </div>`;
+
+  const bindFilter = (id, key) => {
+    const el = box.querySelector(id);
+    if (!el) return;
+    el.addEventListener('change', () => {
+      rosterFilters[key] = el.value;
+      saveRosterFilters();
+      renderRoster();
+    });
+  };
+  bindFilter('#roster-filter-rarity', 'rarity');
+  bindFilter('#roster-filter-element', 'element');
+  bindFilter('#roster-filter-level', 'level');
+}
+
+/**
+ * Arrastre de tarjetas: mantener pulsado y mover con el dedo o el ratón.
+ * Al soltar se guarda el orden visible en la partida.
+ */
+/**
+ * Pulsación larga sobre una casilla ocupada del tablero 3x3 para mover al
+ * personaje a otra casilla. Si la casilla destino está ocupada, se intercambian.
+ */
+function bindFormationSlotDrag(slot, occupant, slotIndex) {
+  if (!occupant) return;
+
+  const LONG_PRESS_MS = 420;
+  let timer = null;
+  let active = false;
+  let startX = 0;
+  let startY = 0;
+  let pointerId = null;
+  let dropIndex = null;
+
+  const cancelTimer = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+  };
+
+  const clearTargets = () => {
+    document.querySelectorAll('#formation-mini-grid .formation-slot.drag-target').forEach((el) => {
+      el.classList.remove('drag-target');
+    });
+  };
+
+  // Escuchamos en el documento: el tablero puede repintarse y el puntero no
+  // debe quedarse pegado a la casilla de origen.
+  const onMove = (e) => {
+    if (!active || (pointerId !== null && e.pointerId !== pointerId)) return;
+    e.preventDefault();
+    const grid = document.getElementById('formation-mini-grid');
+    const node = document.elementFromPoint(e.clientX, e.clientY);
+    const target = node && node.closest ? node.closest('.formation-slot') : null;
+    clearTargets();
+    dropIndex = null;
+    if (!grid || !target || target === slot || target.parentElement !== grid) return;
+    dropIndex = Number(target.dataset.slot);
+    target.classList.add('drag-target');
+  };
+
+  const onTouchMove = (e) => {
+    if (active) e.preventDefault();
+  };
+
+  const finish = () => {
+    cancelTimer();
+    if (!active) return;
+    active = false;
+    formationDragEndAt = Date.now();
+    slot.classList.remove('is-dragging');
+    document.body.classList.remove('formation-reordering');
+    clearTargets();
+    document.removeEventListener('pointermove', onMove);
+    document.removeEventListener('pointerup', finish);
+    document.removeEventListener('pointercancel', finish);
+    document.removeEventListener('touchmove', onTouchMove);
+
+    if (dropIndex !== null && dropIndex !== slotIndex) {
+      const res = deployUnit(occupant.charId, dropIndex);
+      if (!res.ok) {
+        playError();
+        showModal('Aviso táctico', `<p>${res.msg}</p>`);
+        return;
+      }
+      playConfirm();
+    }
+    renderRoster();
+  };
+
+  const startDrag = () => {
+    timer = null;
+    active = true;
+    slot.classList.add('is-dragging');
+    document.body.classList.add('formation-reordering');
+    document.addEventListener('pointermove', onMove, { passive: false });
+    document.addEventListener('pointerup', finish);
+    document.addEventListener('pointercancel', finish);
+    document.addEventListener('touchmove', onTouchMove, { passive: false });
+    playConfirm();
+  };
+
+  slot.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    startX = e.clientX;
+    startY = e.clientY;
+    pointerId = e.pointerId;
+    cancelTimer();
+    timer = setTimeout(startDrag, LONG_PRESS_MS);
+  });
+
+  // Un movimiento corto antes de tiempo cancela la pulsación larga (es scroll).
+  slot.addEventListener('pointermove', (e) => {
+    if (active) return;
+    if (Math.abs(e.clientX - startX) > 8 || Math.abs(e.clientY - startY) > 8) cancelTimer();
+  });
+
+  slot.addEventListener('pointerup', cancelTimer);
+  slot.addEventListener('pointercancel', cancelTimer);
+  slot.addEventListener('pointerleave', () => {
+    if (!active) cancelTimer();
+  });
+}
+
+/**
  * Renderiza el Cuartel de unidades del jugador y el editor de formación 3x3.
  */
 export function renderRoster() {
-  const state = getState();
   renderFormationEditor();
+  renderRosterToolbar();
 
   const grid = document.getElementById('roster-grid');
   grid.innerHTML = '';
 
-  for (const unit of state.ownedUnits) {
+  for (const unit of getRosterDisplayUnits()) {
     const tpl = getCharacterTemplate(unit.charId);
     if (!tpl) continue;
     const stats = calculateUnitStats(unit);
@@ -171,6 +393,7 @@ export function renderRoster() {
     const card = document.createElement('div');
     card.className = `char-card${isLeader ? ' is-leader' : ''}`;
     card.dataset.element = tpl.element;
+    card.dataset.charId = unit.charId;
     card.innerHTML = `
       <div class="char-card-top">
         <span class="rarity-badge rarity-${tpl.rarity}">${tpl.rarity} · ${ELEMENT_ICONS[tpl.element]} ${tpl.element}</span>
@@ -449,7 +672,7 @@ function renderFormationEditor() {
         ${
           selectedTpl
             ? `Seleccionada: <strong>${selectedTpl.name}</strong> (${selectedTpl.terrainSkill.desc}). Elige una casilla en el tablero.`
-            : 'Pulsa <strong>"Desplegar"</strong> en una carta abajo para asignarla, o haz clic en una casilla ocupada para retirarla.'
+            : 'Pulsa <strong>"Desplegar"</strong> en una carta abajo para asignarla. Mantén pulsado un personaje del tablero para moverlo a otra casilla, o haz clic en él para retirarlo.'
         }
       </p>
       <p style="font-size:0.85rem;color:#f0d79a">
@@ -475,6 +698,7 @@ function renderFormationEditor() {
     const occupant = members.find((m) => m.gridPos === i);
     const slot = document.createElement('div');
     slot.className = 'formation-slot';
+    slot.dataset.slot = String(i);
     if (occupant) slot.classList.add('occupied');
     if (selectedFormationCharId) slot.classList.add('target-highlight');
 
@@ -489,7 +713,11 @@ function renderFormationEditor() {
       slot.innerHTML = `<span style="color:var(--text-muted);font-size:0.66rem">${COL_LABELS[coords.colName]}</span><small style="color:rgba(182,162,132,0.7);font-size:0.62rem">${COL_HINTS[coords.colName]}</small>`;
     }
 
+    bindFormationSlotDrag(slot, occupant, i);
+
     slot.addEventListener('click', () => {
+      // Tras mover con pulsación larga no se retira al personaje.
+      if (Date.now() - formationDragEndAt < 350) return;
       if (selectedFormationCharId) {
         const res = deployUnit(selectedFormationCharId, i);
         if (!res.ok) {
@@ -523,7 +751,14 @@ export function renderStageSelect(onPick) {
   const box = document.getElementById('combat-stage-select');
   if (!box) return;
 
-  const cards = STAGE_LEVELS.map((level, index) => {
+  const cleared = getState().clearedStages || [];
+  const totalStages = STAGE_LEVELS.length;
+  const doneStages = STAGE_LEVELS.filter((s) => cleared.includes(s.id)).length;
+
+  const buildCard = (level) => {
+    const index = level.index;
+    const unlocked = isStageUnlocked(index, cleared);
+    const isCleared = cleared.includes(level.id);
     const waves = level.waves
       .map((w) => `<li>${w.name} · ${w.enemies.length} enemigo(s)</li>`)
       .join('');
@@ -532,30 +767,68 @@ export function renderStageSelect(onPick) {
       .slice(0, 8)
       .map((e) => `<span title="${e.name}">${e.avatar}</span>`)
       .join('');
-    return `<button type="button" class="stage-card" data-stage="${index}">
+    const status = isCleared
+      ? '<span class="stage-status done">✅ Completado</span>'
+      : unlocked
+      ? '<span class="btn-primary stage-play">⚔️ Jugar</span>'
+      : '<span class="stage-status locked">🔒 Completa el nivel anterior</span>';
+
+    return `<button type="button" class="stage-card${unlocked ? '' : ' is-locked'}${
+      isCleared ? ' is-cleared' : ''
+    }" data-stage="${index}"${unlocked ? '' : ' disabled'}>
       <div class="stage-card-top">
-        <span class="stage-card-num">Nivel ${index + 1}</span>
+        <span class="stage-card-num">Nivel ${level.code}</span>
         <span class="stage-difficulty" title="Dificultad">${'◆'.repeat(level.difficulty)}${'◇'.repeat(5 - level.difficulty)}</span>
       </div>
       <strong class="stage-card-name">${level.name}</strong>
-      <small class="stage-card-sub">${level.subtitle}</small>
+      <small class="stage-card-sub">${level.subtitle} · x${level.multiplier} dificultad</small>
       <span class="stage-enemies">${enemies}</span>
       <ul class="stage-waves">${waves}</ul>
       <span class="stage-reward">🎁 ${level.reward.gold} 💰 · ${level.reward.gems} 💎 · ${level.reward.essence} 💗</span>
-      <span class="btn-primary stage-play">⚔️ Jugar</span>
+      ${status}
     </button>`;
+  };
+
+  const actHtml = ACTS.map((act) => {
+    const chaptersHtml = act.chapters
+      .map((chapter) => {
+        const done = chapter.stages.filter((s) => cleared.includes(s.id)).length;
+        const cards = chapter.stages.map(buildCard).join('');
+        return `<section class="stage-chapter">
+          <header class="stage-chapter-head">
+            <div>
+              <span class="stage-chapter-act">Acto ${act.number} · Capítulo ${chapter.number}</span>
+              <h3>${chapter.name}</h3>
+              <small>${chapter.subtitle}</small>
+            </div>
+            <span class="stage-chapter-progress">${done}/${chapter.stages.length} completados</span>
+          </header>
+          <div class="stage-levels">${cards}</div>
+        </section>`;
+      })
+      .join('');
+
+    return `<div class="stage-act">
+      <div class="stage-act-head">
+        <h2>⚔️ ${act.name}</h2>
+        <p>${act.subtitle} Cada capítulo tiene 5 niveles. Un nivel se abre solo al completar el anterior.</p>
+        <span class="stage-act-progress">Progreso del acto: ${doneStages}/${totalStages}</span>
+      </div>
+      ${chaptersHtml}
+    </div>`;
   }).join('');
 
   box.innerHTML = `
-    <div class="stage-select-head">
+    <div class="section-header">
       <h2>⚔️ Elige un nivel</h2>
-      <p>Cinco niveles con tres oleadas cada uno. La dificultad sube nivel a nivel: más vida, más ataque y más defensa.</p>
+      <p>Cada nivel tiene tres oleadas. La dificultad sube un poco de nivel a nivel y sube más al cambiar de capítulo.</p>
     </div>
-    <div class="stage-levels">${cards}</div>
+    ${actHtml}
   `;
 
   box.querySelectorAll('[data-stage]').forEach((card) => {
     card.addEventListener('click', () => {
+      if (card.disabled) return;
       playConfirm();
       onPick(Number(card.dataset.stage));
     });
@@ -791,7 +1064,7 @@ function setSessionAction(session, action, unit) {
   session.hoveredAction = action;
   session.skillEl?.classList.toggle('hovered-selected', action === 'skill');
   session.chargeEl?.classList.toggle('hovered-selected', action === 'charge');
-  if (action === 'skill' && unit?.skillPattern !== 'heal_allies') {
+  if (action === 'skill' && !skillHasNoEnemyTarget(unit?.skillPattern)) {
     highlightEnemyPreviewDirect(unit?.skillPattern);
   } else {
     highlightEnemyPreviewDirect(null);
@@ -1502,7 +1775,10 @@ export function renderCombatField(battle) {
     : null;
 
   const stageTitle = document.getElementById('combat-stage-title');
-  if (stageTitle && battle.stageLevel) stageTitle.textContent = battle.stageLevel.name;
+  if (stageTitle && battle.stageLevel) {
+    const lvl = battle.stageLevel;
+    stageTitle.textContent = lvl.code ? `Nivel ${lvl.code}: ${lvl.name}` : lvl.name;
+  }
 
   const waveTag = `Oleada ${battle.waveIndex + 1}/${battle.totalWaves}`;
   const turnEl = document.getElementById('combat-turn-indicator');
@@ -1634,7 +1910,7 @@ export function renderCombatField(battle) {
       // Solo se iluminan las casillas: no se vuelve a renderizar el panel, para
       // que el botón no desaparezca bajo el cursor y el clic funcione siempre.
       specialBtn.addEventListener('mouseenter', () => {
-        if (ally.skillPattern !== 'heal_allies') highlightEnemyPreviewDirect(ally.skillPattern);
+        if (!skillHasNoEnemyTarget(ally.skillPattern)) highlightEnemyPreviewDirect(ally.skillPattern);
       });
       specialBtn.addEventListener('mouseleave', () => highlightEnemyPreviewDirect(null));
       specialBtn.addEventListener('click', () => triggerAllyUltimate(ally.charId));

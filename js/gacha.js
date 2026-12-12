@@ -5,14 +5,14 @@
  * Fragmentos de Ascensión o, si ya no puede ascender, en Gemas.
  */
 
-import { CHARACTER_POOL, getCharacterTemplate } from './data-characters.js?v=2026-12-11z2';
-import { getState, saveState, deployUnit, findFreeTeamSlot } from './state.js?v=2026-12-11z2';
+import { CHARACTER_POOL, getCharacterTemplate } from './data-characters.js?v=2026-12-12a7';
+import { getState, saveState, deployUnit, findFreeTeamSlot } from './state.js?v=2026-12-12a7';
 import {
   MAX_STARS,
   DUPLICATE_SHARDS,
   DUPLICATE_GEMS,
   shardsToMaxStars
-} from './progression.js?v=2026-12-11z2';
+} from './progression.js?v=2026-12-12a7';
 
 export const SINGLE_COST = 300;
 export const TEN_COST = 2700;

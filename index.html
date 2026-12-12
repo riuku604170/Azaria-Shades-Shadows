@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Azaria Shades &amp; Shadows | RPG Táctico 3x3</title>
   <!-- Hojas de estilo separadas por responsabilidad -->
-  <link rel="stylesheet" href="css/main.css?v=2026-12-11z2" />
-  <link rel="stylesheet" href="css/combat.css?v=2026-12-11z2" />
-  <link rel="stylesheet" href="css/ui-screens.css?v=2026-12-11z2" />
-  <link rel="stylesheet" href="css/modals.css?v=2026-12-11z2" />
+  <link rel="stylesheet" href="css/main.css?v=2026-12-12a7" />
+  <link rel="stylesheet" href="css/combat.css?v=2026-12-12a7" />
+  <link rel="stylesheet" href="css/ui-screens.css?v=2026-12-12a7" />
+  <link rel="stylesheet" href="css/modals.css?v=2026-12-12a7" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -81,6 +81,7 @@
               </button>
             </div>
             <div class="save-controls">
+              <button id="btn-open-codes" class="btn-ghost">🎟️ Canjear código</button>
               <button id="btn-export-save" class="btn-ghost">Exportar Partida (JSON)</button>
               <label class="btn-ghost" for="input-import-save">Importar Partida</label>
               <input type="file" id="input-import-save" accept=".json" hidden />
@@ -194,6 +195,7 @@
           <p>Configura tu escuadrón activo (máx. 5 unidades), aprovecha las columnas REAR/MIDDLE/VANGUARD y las Terrain Skills.</p>
         </div>
         <div id="formation-editor-panel" class="formation-panel"></div>
+        <div id="roster-toolbar" class="roster-toolbar"></div>
         <div id="roster-grid" class="cards-grid"></div>
       </section>
 
@@ -245,6 +247,6 @@
   </div>
 
   <!-- Punto de entrada modular -->
-  <script type="module" src="js/main.js?v=2026-12-11z2"></script>
+  <script type="module" src="js/main.js?v=2026-12-12a7"></script>
 </body>
 </html>

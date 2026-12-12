@@ -2396,3 +2396,121 @@ POCA ALTURA — Órdenes compactas para que el tablero conserve tamaño
     line-height: 1.05;
   }
 }
+
+/* ==========================================================================
+ACTOS Y CAPÍTULOS — la Expedición se divide en capítulos de 5 niveles
+========================================================================== */
+
+.stage-act {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.stage-act-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--border-ornate);
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, rgba(212, 162, 76, 0.12), rgba(31, 25, 19, 0.6));
+}
+
+.stage-act-head h2 {
+  font-size: 1.2rem;
+  margin: 0;
+}
+
+.stage-act-head p {
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  margin: 0;
+  max-width: 760px;
+}
+
+.stage-act-progress {
+  font-size: 0.76rem;
+  color: #e8cfa0;
+}
+
+.stage-chapter {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.stage-chapter-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 0.6rem;
+  border-bottom: 1px solid var(--border-ornate);
+  padding-bottom: 0.35rem;
+}
+
+.stage-chapter-act {
+  display: block;
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent-gold);
+}
+
+.stage-chapter-head h3 {
+  font-size: 1.02rem;
+  margin: 0.1rem 0 0;
+}
+
+.stage-chapter-head small {
+  color: var(--text-muted);
+  font-size: 0.76rem;
+}
+
+.stage-chapter-progress {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.stage-card.is-locked {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.stage-card.is-cleared {
+  border-color: rgba(111, 206, 106, 0.45);
+}
+
+.stage-status {
+  display: block;
+  margin-top: 0.2rem;
+  padding: 0.36rem 0.5rem;
+  border-radius: 6px;
+  font-size: 0.76rem;
+  text-align: center;
+}
+
+.stage-status.done {
+  color: #9cc7a0;
+  background: rgba(111, 206, 106, 0.12);
+  border: 1px solid rgba(111, 206, 106, 0.35);
+}
+
+.stage-status.locked {
+  color: var(--text-muted);
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid var(--border-ornate);
+}
+
+@media (max-width: 760px) {
+  .stage-chapter-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+  }
+
+  .stage-chapter-progress {
+    white-space: normal;
+  }
+}

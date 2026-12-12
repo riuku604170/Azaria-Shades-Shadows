@@ -4,7 +4,9 @@
  * (oleadas, prioridad de objetivos, SP máximo = coste, AUTO, intimidad hasta 5).
  */
 
-import { CHARACTER_POOL, ELEMENT_ICONS, MAX_INTIMACY_LEVEL } from './data-characters.js?v=2026-12-11z2';
+import { CHARACTER_POOL, ELEMENT_ICONS, MAX_INTIMACY_LEVEL } from './data-characters.js?v=2026-12-12a7';
+import { redeemCode, REDEEM_CODES } from './codes.js?v=2026-12-12a7';
+import { updateTopBar } from './ui.js?v=2026-12-12a7';
 
 let activeGuideTab = 'combat';
 
@@ -16,6 +18,7 @@ const GUIDE_TABS = [
   { id: 'progression', label: '✨ Invocar y Cuartel' },
   { id: 'sanctuary', label: '💗 Vínculos' },
   { id: 'characters', label: '🌟 Personajes' },
+  { id: 'codes', label: '🎟️ Códigos' },
   { id: 'all', label: '📖 Ver todo' }
 ];
 
@@ -126,7 +129,8 @@ function renderWavesChapter() {
             <small>Jefe con 1.150 HP protegido por dos secuaces.</small>
           </div>
         </div>
-        <p class="guide-note">⚔️ Hay <strong>5 niveles</strong> y cada uno tiene sus 3 oleadas. La vida, el ataque y la defensa enemigos suben con el nivel. Las tarjetas de arriba son el ejemplo del Nivel 1.</p>
+        <p class="guide-note">⚔️ La Expedición se divide en <strong>Actos</strong>, cada Acto en <strong>5 Capítulos</strong> y cada Capítulo en <strong>5 Niveles</strong>. El Acto I ya está completo: 25 niveles. Cada nivel tiene sus 3 oleadas y las tarjetas de arriba son el ejemplo del Nivel 1-1-1.</p>
+        <p class="guide-note">🔒 Un nivel solo se abre al completar el anterior. La dificultad sube un poco de un nivel a otro, sube más al cambiar de capítulo y da un salto grande al cambiar de acto.</p>
         <p class="guide-p">Al limpiar una oleada aparece un cartel de <strong>“Oleada superada”</strong>, terminan de llegar los orbes de botín y, tras una pausa, entra la siguiente. El botín de cada oleada se conserva; no necesitas llegar al jefe con el equipo herido.</p>
         <p class="guide-note">🛡️ Si quedan enemigos en <strong>Overkill</strong>, la oleada no termina hasta que desaparecen.</p>
       </div>
@@ -298,7 +302,7 @@ function renderProgressionChapter() {
               </ul>
             </li>
             <li>Si el personaje ya está a 5★, o ya reúne los fragmentos para llegar, el duplicado devuelve <strong>Gemas</strong>: SSR 500 💎, SR 200 💎 y R 80 💎. Nunca se guardan fragmentos sobrantes.</li>
-            <li>El banner incluye <strong>${CHARACTER_POOL.length} personajes</strong>: 6 SSR, 4 SR y 4 R.</li>
+            <li>El banner incluye <strong>${CHARACTER_POOL.length} personajes</strong>: ${CHARACTER_POOL.filter((c) => c.rarity === 'SSR').length} SSR, ${CHARACTER_POOL.filter((c) => c.rarity === 'SR').length} SR y ${CHARACTER_POOL.filter((c) => c.rarity === 'R').length} R.</li>
           </ul>
         </div>
 
@@ -470,6 +474,58 @@ function renderCharactersChapter() {
   `;
 }
 
+function renderCodesChapter() {
+  return `
+    <article class="guide-chapter">
+      <div class="guide-chapter-header">
+        <span class="guide-numeral">🎟️</span>
+        <div>
+          <h3>Canjear código</h3>
+          <p>Cada código da una recompensa fija. Ahora hay ${REDEEM_CODES.length} código activo.</p>
+        </div>
+      </div>
+
+      <div class="guide-card">
+        <h4>Introduce tu código</h4>
+        <div class="code-form">
+          <input id="code-input" type="text" inputmode="numeric" autocomplete="off" maxlength="24" placeholder="Escribe el código" aria-label="Código" />
+          <button id="btn-redeem-code" class="btn-primary" type="button">Canjear</button>
+        </div>
+        <div id="code-result" class="code-result" role="status" aria-live="polite"></div>
+        <p class="guide-note">🎁 Los códigos los reparte el equipo del juego en eventos y redes. Cada código se puede usar más de una vez.</p>
+      </div>
+    </article>
+  `;
+}
+
+/** Conecta el campo y el botón del panel de códigos. */
+function bindCodesPanel() {
+  const input = document.getElementById('code-input');
+  const button = document.getElementById('btn-redeem-code');
+  const out = document.getElementById('code-result');
+  if (!input || !button || !out) return;
+
+  const submit = () => {
+    const result = redeemCode(input.value);
+    out.className = result.ok ? 'code-result ok' : 'code-result err';
+    if (!result.ok) {
+      out.textContent = result.msg;
+      return;
+    }
+    const s = result.summary;
+    out.innerHTML = `✅ <strong>${result.msg}</strong><br>
+      Niveles abiertos: ${s.levels} · Personajes: ${s.characters} (${s.newUnits} nuevos) · Fragmentos: todos ·
+      Oro, cristales y corazones al máximo.`;
+    input.value = '';
+    updateTopBar();
+  };
+
+  button.addEventListener('click', submit);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') submit();
+  });
+}
+
 const ranks = { SSR: '🌟', SR: '⭐', R: '🔹' };
 
 function renderActiveChapter(tabId) {
@@ -488,6 +544,8 @@ function renderActiveChapter(tabId) {
       return renderSanctuaryChapter();
     case 'characters':
       return renderCharactersChapter();
+    case 'codes':
+      return renderCodesChapter();
     case 'all':
       return [
         renderCombatChapter(),
@@ -531,4 +589,6 @@ export function renderGuideScreen(initialTab = null) {
       renderGuideScreen();
     });
   });
+
+  if (activeGuideTab === 'codes') bindCodesPanel();
 }

@@ -9,8 +9,11 @@ import {
   exportSaveToFile,
   importSaveFromFile,
   getActiveTeamMembers,
-  ensureActiveTeamNotEmpty
-} from './state.js?v=2026-12-11z2';
+  ensureActiveTeamNotEmpty,
+  getState,
+  markStageCleared
+} from './state.js?v=2026-12-12a7';
+import { isStageUnlocked } from './data-stages.js?v=2026-12-12a7';
 import {
   startBattle,
   startTutorialBattle,
@@ -18,7 +21,7 @@ import {
   toggleAuto,
   abortBattle,
   STAGE_LEVELS
-} from './combat.js?v=2026-12-11z2';
+} from './combat.js?v=2026-12-12a7';
 import {
   performGachaPull,
   getGachaRates,
@@ -30,10 +33,10 @@ import {
   BASE_RATES,
   RARITY_ORDER,
   HEARTS_BY_RARITY
-} from './gacha.js?v=2026-12-11z2';
-import { unlockAudio, toggleSound, isSoundEnabled, playUiClick, playGachaPull, playNav, playError } from './sfx.js?v=2026-12-11z2';
-import { renderGuideScreen } from './guide.js?v=2026-12-11z2';
-import { startTutorial } from './tutorial.js?v=2026-12-11z2';
+} from './gacha.js?v=2026-12-12a7';
+import { unlockAudio, toggleSound, isSoundEnabled, playUiClick, playGachaPull, playNav, playError } from './sfx.js?v=2026-12-12a7';
+import { renderGuideScreen } from './guide.js?v=2026-12-12a7';
+import { startTutorial } from './tutorial.js?v=2026-12-12a7';
 import {
   updateTopBar,
   renderLobbySecretary,
@@ -44,7 +47,7 @@ import {
   renderStageSelect,
   playGachaReveal,
   showModal
-} from './ui.js?v=2026-12-11z2';
+} from './ui.js?v=2026-12-12a7';
 
 let currentScreenName = 'home';
 
@@ -56,6 +59,9 @@ function setCombatView(mode) {
   const battle = document.getElementById('combat-battle-view');
   if (stage) stage.classList.toggle('hidden', mode !== 'stage');
   if (battle) battle.classList.toggle('hidden', mode !== 'battle');
+  // El modo compacto de pantalla completa solo se usa dentro de una batalla.
+  // La lista de niveles se ve como el resto de pantallas.
+  document.body.classList.toggle('combat-active', mode === 'battle');
 }
 
 /**
@@ -65,9 +71,19 @@ function finishLevel(levelIndex, victory, overkillBonus) {
   updateTopBar();
   const level = STAGE_LEVELS[levelIndex] || STAGE_LEVELS[0];
   const reward = level.reward;
+  const hadCleared = Boolean(getState().clearedStages.includes(level.id));
+  if (victory) markStageCleared(level.id);
+  const nextLevel = STAGE_LEVELS[levelIndex + 1];
+  const unlockLine =
+    victory && nextLevel && !hadCleared
+      ? `<p>🔓 Se desbloqueó el nivel <strong>${nextLevel.code}: ${nextLevel.name}</strong>.</p>`
+      : victory && !nextLevel
+      ? '<p>🏆 Has completado todos los niveles de este acto.</p>'
+      : '';
   const rewardHtml = victory
-    ? `<p>Nivel <strong>${level.name}</strong> superado.${overkillBonus ? ' Completaste una barra de <strong>🔥 OVERKILL</strong> y su botín extra ya se repartió.' : ''}</p>
-       <p><strong>Recompensas:</strong> +${reward.gold} 💰 Oro, +${reward.gems} 💎 Cristales, +${reward.essence} 💗 Esencia.</p>`
+    ? `<p>Nivel <strong>${level.code}: ${level.name}</strong> superado.${overkillBonus ? ' Completaste una barra de <strong>🔥 OVERKILL</strong> y su botín extra ya se repartió.' : ''}</p>
+       <p><strong>Recompensas:</strong> +${reward.gold} 💰 Oro, +${reward.gems} 💎 Cristales, +${reward.essence} 💗 Esencia.</p>
+       ${unlockLine}`
     : '<p>Tus unidades han caído. Sube su nivel en el Cuartel o sube la afinidad en Vínculos y vuelve a intentarlo.</p>';
 
   showModal(victory ? '¡Victoria en el Plano Astral!' : 'Retirada Táctica', rewardHtml);
@@ -78,6 +94,14 @@ function finishLevel(levelIndex, victory, overkillBonus) {
  * Arranca un nivel concreto del combate.
  */
 function startLevel(levelIndex) {
+  const level = STAGE_LEVELS[levelIndex];
+  if (!level || !isStageUnlocked(levelIndex, getState().clearedStages)) {
+    showModal(
+      'Nivel bloqueado',
+      '<p>Primero debes completar el nivel anterior. Los niveles se abren en orden.</p>'
+    );
+    return;
+  }
   if (getActiveTeamMembers().length === 0) {
     showModal('Equipo vacío', '<p>Tu equipo activo no tiene unidades. Entra en el Cuartel y despliega al menos una.</p>');
     return;
@@ -106,8 +130,8 @@ function navigateTo(screenName, options = {}) {
     clearCombatPresentation();
   }
 
-  // El combate ocupa la pantalla completa del ordenador (sin deslizar la página)
-  document.body.classList.toggle('combat-active', screenName === 'combat');
+  // La batalla activa el modo compacto; la lista de niveles no.
+  document.body.classList.remove('combat-active');
 
   document.querySelectorAll('.screen').forEach((s) => s.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach((b) => {
@@ -169,6 +193,15 @@ document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('[data-nav]').forEach((el) => {
     el.addEventListener('click', () => navigateTo(el.dataset.nav));
   });
+
+  // Atajo del menú principal al panel de códigos de la Guía
+  const codesBtn = document.getElementById('btn-open-codes');
+  if (codesBtn) {
+    codesBtn.addEventListener('click', () => {
+      navigateTo('guide');
+      renderGuideScreen('codes');
+    });
+  }
 
   // Tutorial guiado lanzado desde la Guía
   const tutorialBtn = document.getElementById('btn-start-tutorial');

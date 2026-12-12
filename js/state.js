@@ -41,6 +41,9 @@ const DEFAULT_STATE = {
   // Historial de invocaciones (más reciente al final).
   gachaHistory: [],
   secretaryId: 'char_seraphina',
+  // Niveles ya completados (ids de nivel). El nivel siguiente se desbloquea
+  // solo cuando el anterior está aquí.
+  clearedStages: [],
   // Equipo activo y último equipo no vacío escogido.
   activeTeamIndex: 0,
   lastNonEmptyTeamIndex: 0,
@@ -169,7 +172,27 @@ function mergeWithDefaultState(parsed) {
       ...(parsed.resources || {})
     }
   };
+  // Partidas antiguas no guardaban el progreso de niveles.
+  if (!Array.isArray(merged.clearedStages)) merged.clearedStages = [];
+  merged.clearedStages = merged.clearedStages.filter((id) => typeof id === 'string');
   return normalizeTeams(merged);
+}
+
+/* ==========================================================================
+PROGRESO DE NIVELES
+========================================================================== */
+
+/** ¿Este nivel ya está completado? */
+export function hasClearedStage(stageId) {
+  return gameState.clearedStages.includes(stageId);
+}
+
+/** Marca un nivel como completado. Devuelve true si era nuevo. */
+export function markStageCleared(stageId) {
+  if (!stageId || gameState.clearedStages.includes(stageId)) return false;
+  gameState.clearedStages.push(stageId);
+  saveState();
+  return true;
 }
 
 /**

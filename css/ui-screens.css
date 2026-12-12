@@ -1609,3 +1609,122 @@ EQUIPOS DEL CUARTEL (1-5) Y CORONA DEL LÍDER
 .slot-crown:empty {
   display: none;
 }
+
+/* ==========================================================================
+PANEL DE CÓDIGOS (Guía y menú principal)
+========================================================================== */
+
+.code-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-bottom: 0.7rem;
+}
+
+.code-form input {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 0.65rem 0.85rem;
+  border-radius: 10px;
+  border: 1px solid rgba(232, 199, 123, 0.4);
+  background: rgba(10, 14, 28, 0.75);
+  color: var(--text-heading);
+  font-size: 1rem;
+  letter-spacing: 0.14em;
+  font-family: inherit;
+}
+
+.code-form input:focus {
+  outline: 2px solid rgba(232, 199, 123, 0.6);
+  outline-offset: 1px;
+}
+
+.code-form .btn-primary {
+  flex: 0 0 auto;
+  padding: 0.65rem 1.4rem;
+}
+
+.code-result {
+  min-height: 1.4rem;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.code-result.ok {
+  color: #8ee6ad;
+}
+
+.code-result.err {
+  color: #ff9a9a;
+}
+
+/* Cuartel: barra de filtros y arrastre de tarjetas */
+.roster-toolbar {
+  margin: 1rem 0 0.75rem;
+}
+
+.roster-toolbar-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.3rem 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.roster-toolbar-title {
+  font-size: 0.95rem;
+  color: var(--text-heading);
+}
+
+.roster-toolbar-hint {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.roster-toolbar-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 0.9rem;
+}
+
+.roster-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.roster-field select {
+  background: rgba(10, 14, 28, 0.85);
+  color: var(--text-heading);
+  border: 1px solid rgba(212, 162, 76, 0.45);
+  border-radius: 8px;
+  padding: 0.4rem 0.6rem;
+  font: inherit;
+  font-size: 0.85rem;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+/* Arrastre de personajes dentro del tablero de formación 3x3 */
+.formation-slot.is-dragging {
+  opacity: 0.55;
+  outline: 2px dashed var(--accent-gold);
+  outline-offset: -2px;
+}
+
+.formation-slot.drag-target {
+  border-color: var(--accent-gold);
+  background: rgba(212, 162, 76, 0.18);
+  box-shadow: inset 0 0 0 2px rgba(240, 199, 110, 0.55);
+}
+
+body.formation-reordering {
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}

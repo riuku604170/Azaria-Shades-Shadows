@@ -27,13 +27,14 @@ import {
   getActiveTeamMembers,
   getActiveTeamLeaderId,
   ensureActiveTeamNotEmpty
-} from './state.js?v=2026-12-11z2';
+} from './state.js?v=2026-12-12a7';
 import {
   getCharacterTemplate,
   getElementalMultiplier,
   getGridCoordinates
-} from './data-characters.js?v=2026-12-11z2';
-import { calculateUnitStats } from './progression.js?v=2026-12-11z2';
+} from './data-characters.js?v=2026-12-12a7';
+import { calculateUnitStats } from './progression.js?v=2026-12-12a7';
+import { STAGE_LEVELS as STAGE_LEVELS_DATA } from './data-stages.js?v=2026-12-12a7';
 import {
   playAttack,
   playHit,
@@ -47,7 +48,7 @@ import {
   playVictory,
   playLootHp,
   playLootSp
-} from './sfx.js?v=2026-12-11z2';
+} from './sfx.js?v=2026-12-12a7';
 
 // Parámetros configurables del motor según especificación
 const COMBAT_CONFIG = {
@@ -124,9 +125,39 @@ export function getPatternCells(pattern) {
       return [0, 1, 3, 4];
     case 'all':
       return [0, 1, 2, 3, 4, 5, 6, 7, 8];
+    case 'row_top':
+      return [0, 1, 2];
+    case 'row_mid':
+      return [3, 4, 5];
+    case 'row_bottom':
+      return [6, 7, 8];
+    case 'diagonal':
+      return [0, 4, 8];
+    case 'anti_diagonal':
+      return [2, 4, 6];
+    case 'ring':
+      return [0, 1, 2, 3, 5, 6, 7, 8];
+    case 'scatter':
+      return [0, 2, 4, 6, 8];
+    case 'half_top':
+      return [0, 1, 2, 3, 4, 5];
+    case 'half_bottom':
+      return [3, 4, 5, 6, 7, 8];
+    case 'single':
+      return [4];
+    case 'self':
+      return [];
     default:
       return [4];
   }
+}
+
+/**
+ * Una definitiva no golpea enemigos si cura o si solo mejora al escuadrón.
+ * Esas habilidades no resaltan casillas del tablero enemigo.
+ */
+export function skillHasNoEnemyTarget(pattern) {
+  return pattern === 'heal_allies' || pattern === 'self';
 }
 
 /**
@@ -261,10 +292,12 @@ export function getDamagePreview(battle, enemyId) {
 }
 
 /**
- * NIVELES DE COMBATE
- * Cinco niveles con tres oleadas cada uno. La vida, el ataque y la defensa de
- * los enemigos se multiplican por el nivel de dificultad.
+ * Los niveles viven en data-stages.js (Actos → Capítulos → Niveles).
+ * Se reexportan aquí para no cambiar las importaciones existentes.
  */
+export { STAGE_LEVELS } from './data-stages.js?v=2026-12-12a7';
+
+/** Enemigo de una oleada. */
 const foe = (name, avatar, element, pos, hp, atk, def, patternType, isBoss) => ({
   name,
   avatar,
@@ -276,176 +309,6 @@ const foe = (name, avatar, element, pos, hp, atk, def, patternType, isBoss) => (
   patternType,
   isBoss: Boolean(isBoss)
 });
-
-export const STAGE_LEVELS = [
-  {
-    id: '1-1',
-    name: 'Sector 1-1: Umbral de Ceniza',
-    subtitle: 'Primer paso del Plano Astral',
-    difficulty: 1,
-    multiplier: 1,
-    reward: { gold: 250, gems: 60, essence: 2 },
-    waves: [
-      {
-        name: 'Avanzada Umbría',
-        enemies: [
-          foe('Centinela Umbrío', '👁️', 'Oscuridad', 0, 420, 112, 45, 'VANGUARD'),
-          foe('Espectro Glacial', '👻', 'Agua', 5, 400, 118, 40, 'CROSS')
-        ]
-      },
-      {
-        name: 'Cortejo de Ceniza',
-        enemies: [
-          foe('Acólita de Ceniza', '🔥', 'Fuego', 2, 480, 126, 52, 'REAR'),
-          foe('Guardián de Musgo', '🌿', 'Planta', 4, 560, 118, 64, 'CENTER'),
-          foe('Lobo de Escarcha', '🐺', 'Agua', 7, 460, 132, 44, 'BOTTOM')
-        ]
-      },
-      {
-        name: 'Trono de Escoria',
-        enemies: [
-          foe('Heraldo de Ceniza', '🔥', 'Fuego', 0, 520, 132, 50, 'VANGUARD'),
-          foe('Coloso de Ceniza', '🗿', 'Fuego', 1, 1150, 168, 88, 'CROSS', true),
-          foe('Ecos del Coloso', '🌑', 'Oscuridad', 2, 480, 138, 46, 'TOP')
-        ]
-      }
-    ]
-  },
-  {
-    id: '2-1',
-    name: 'Sector 2-1: Ronda de Brasas',
-    subtitle: 'El enemigo empieza a coordinarse',
-    difficulty: 2,
-    multiplier: 1.22,
-    reward: { gold: 400, gems: 85, essence: 3 },
-    waves: [
-      {
-        name: 'Brasa Errante',
-        enemies: [
-          foe('Brasa Errante', '🔥', 'Fuego', 1, 460, 120, 48, 'REAR'),
-          foe('Sabueso de Humo', '🐺', 'Oscuridad', 6, 430, 128, 42, 'CROSS')
-        ]
-      },
-      {
-        name: 'Muralla de Raíces',
-        enemies: [
-          foe('Guardián de Raíces', '🌿', 'Planta', 3, 600, 124, 70, 'CENTER'),
-          foe('Tótem de Savia', '🌳', 'Planta', 8, 520, 116, 60, 'VANGUARD'),
-          foe('Gárgola de Piedra', '🗿', 'Planta', 4, 640, 132, 74, 'TOP')
-        ]
-      },
-      {
-        name: 'Señor de la Grieta',
-        enemies: [
-          foe('Custodio de Brasas', '🔥', 'Fuego', 0, 560, 136, 56, 'CROSS'),
-          foe('Señor de la Grieta', '🦂', 'Planta', 1, 1280, 172, 92, 'CROSS', true),
-          foe('Heraldo de Humo', '🌫️', 'Oscuridad', 5, 520, 140, 50, 'VANGUARD')
-        ]
-      }
-    ]
-  },
-  {
-    id: '3-1',
-    name: 'Sector 3-1: Cripta Helada',
-    subtitle: 'El frío castiga a quien se queda quieto',
-    difficulty: 3,
-    multiplier: 1.48,
-    reward: { gold: 560, gems: 115, essence: 4 },
-    waves: [
-      {
-        name: 'Coro de Almas',
-        enemies: [
-          foe('Alma Errante', '👻', 'Agua', 2, 500, 128, 58, 'MIDDLE'),
-          foe('Lancero de Escarcha', '❄️', 'Agua', 6, 540, 136, 62, 'VANGUARD')
-        ]
-      },
-      {
-        name: 'Vigilia de Cristal',
-        enemies: [
-          foe('Vigía de Cristal', '💠', 'Agua', 0, 620, 138, 74, 'REAR'),
-          foe('Oso Polar Espectral', '🐻‍❄️', 'Agua', 4, 700, 146, 80, 'CENTER'),
-          foe('Sombra del Hielo', '🌑', 'Oscuridad', 8, 580, 142, 64, 'BOTTOM')
-        ]
-      },
-      {
-        name: 'Reina de Escarcha',
-        enemies: [
-          foe('Escolta Glacial', '❄️', 'Agua', 2, 640, 148, 72, 'VANGUARD'),
-          foe('Reina de Escarcha', '👑', 'Agua', 1, 1450, 186, 102, 'CROSS', true),
-          foe('Susurro de la Cripta', '👻', 'Oscuridad', 7, 600, 150, 66, 'REAR')
-        ]
-      }
-    ]
-  },
-  {
-    id: '4-1',
-    name: 'Sector 4-1: Velo Astral',
-    subtitle: 'La tormenta rompe las columnas',
-    difficulty: 4,
-    multiplier: 1.78,
-    reward: { gold: 740, gems: 150, essence: 5 },
-    waves: [
-      {
-        name: 'Filo de Vidrio',
-        enemies: [
-          foe('Filo de Vidrio', '🗡️', 'Luz', 0, 600, 144, 66, 'CROSS'),
-          foe('Ave del Velo', '🦅', 'Luz', 5, 560, 150, 58, 'TOP'),
-          foe('Chispa Astral', '✨', 'Luz', 8, 540, 148, 60, 'VANGUARD')
-        ]
-      },
-      {
-        name: 'Tormenta de Cristales',
-        enemies: [
-          foe('Cristal Furioso', '💠', 'Luz', 1, 720, 156, 84, 'CENTER'),
-          foe('Devorador Menor', '🌌', 'Oscuridad', 4, 820, 164, 90, 'CROSS'),
-          foe('Guardia del Velo', '🛡️', 'Luz', 7, 760, 150, 96, 'BOTTOM')
-        ]
-      },
-      {
-        name: 'Devorador de Estrellas',
-        enemies: [
-          foe('Heraldo Astral', '✨', 'Luz', 2, 700, 158, 76, 'VANGUARD'),
-          foe('Devorador de Estrellas', '🌌', 'Oscuridad', 1, 1700, 205, 115, 'CROSS', true),
-          foe('Eco del Vacío', '🕳️', 'Oscuridad', 6, 700, 160, 72, 'TOP')
-        ]
-      }
-    ]
-  },
-  {
-    id: '5-1',
-    name: 'Sector 5-1: Trono del Eclipse',
-    subtitle: 'El último desafío del Plano',
-    difficulty: 5,
-    multiplier: 2.15,
-    reward: { gold: 1000, gems: 220, essence: 8 },
-    waves: [
-      {
-        name: 'Puerta del Eclipse',
-        enemies: [
-          foe('Guardián del Umbral', '🗿', 'Planta', 0, 700, 158, 82, 'VANGUARD'),
-          foe('Sombra Coronada', '🌒', 'Oscuridad', 4, 680, 166, 74, 'CROSS'),
-          foe('Lanza del Eclipse', '⚔️', 'Fuego', 8, 660, 170, 70, 'REAR')
-        ]
-      },
-      {
-        name: 'Corte Final',
-        enemies: [
-          foe('Verdugo del Eclipse', '🪓', 'Oscuridad', 1, 840, 178, 96, 'CENTER'),
-          foe('Oráculo Ciego', '👁️', 'Luz', 3, 760, 170, 86, 'REAR'),
-          foe('Bestia del Trono', '🐉', 'Fuego', 7, 920, 184, 100, 'BOTTOM')
-        ]
-      },
-      {
-        name: 'Eclipse Absoluto',
-        enemies: [
-          foe('Heraldo del Eclipse', '🌘', 'Oscuridad', 2, 820, 176, 88, 'VANGUARD'),
-          foe('Eclipse Absoluto', '🌒', 'Oscuridad', 1, 2050, 236, 132, 'CROSS', true),
-          foe('Última Sombra', '🌑', 'Oscuridad', 6, 860, 180, 86, 'TOP')
-        ]
-      }
-    ]
-  }
-];
 
 /**
  * Batalla de práctica del tutorial: aislada del progreso y sin recompensas.
@@ -507,7 +370,7 @@ function createEnemy(id, cfg) {
  * Devuelve los enemigos de una oleada concreta, escalados por el nivel.
  */
 function buildWaveEnemies(waveIndex, stage) {
-  const level = stage || battleState?.stageLevel || STAGE_LEVELS[0];
+  const level = stage || battleState?.stageLevel || STAGE_LEVELS_DATA[0];
   const waves = level.waves;
   const wave = waves[waveIndex] || waves[0];
   const mult = level.multiplier || 1;
@@ -534,7 +397,7 @@ export function startBattle(onUpdateUI, onBattleEnd, options = {}) {
   const state = getState();
   const stageLevel = options.tutorial
     ? TUTORIAL_STAGE
-    : STAGE_LEVELS[options.levelIndex || 0] || STAGE_LEVELS[0];
+    : STAGE_LEVELS_DATA[options.levelIndex || 0] || STAGE_LEVELS_DATA[0];
 
   // El Líder es el del equipo activo; si no está desplegado, manda la primera.
   const leaderId = getActiveTeamLeaderId();
@@ -558,6 +421,7 @@ export function startBattle(onUpdateUI, onBattleEnd, options = {}) {
         basicPattern: tpl.basicPattern || 'front',
         skillPattern: tpl.skillPattern || 'cross',
         skillPower: tpl.skillPower || 1.6,
+        skillEffect: tpl.skillEffect || null,
         skillName: tpl.skillName,
         skillDesc: tpl.skillDesc,
         terrainSkill: tpl.terrainSkill,
@@ -1432,6 +1296,7 @@ function resolveStrike(strikeId) {
         ? `${strike.actionLabel} [Carga +50%]`
         : strike.actionLabel;
       applyDamageToEnemy(ally, target, damage, elemMult, label);
+      strike.damageDealt = (strike.damageDealt || 0) + damage;
       anyDamage = true;
       const fused = checkAndTriggerFusion(ally, target, strike.id);
       battleState.recentEnemyEffects[target.id] = {
@@ -1459,7 +1324,7 @@ function resolveStrike(strikeId) {
       );
     }
 
-    if (strike.onLandedFn) strike.onLandedFn(targets);
+    if (strike.onLandedFn) strike.onLandedFn(targets, strike);
     if (!battleState) return;
 
     checkWaveStatus();
@@ -1589,7 +1454,10 @@ export function triggerAllyUltimate(charId, fromAuto = false) {
   const cutinId = pushUltimateCutIn(ally);
   playUltimate();
 
-  if (ally.skillPattern === 'heal_allies') {
+  const fx = ally.skillEffect || null;
+
+  // Definitivas de apoyo: curan o mejoran al escuadrón sin golpear enemigos.
+  if (ally.skillPattern === 'heal_allies' || ally.skillPattern === 'self') {
     scheduleAllyStrike(
       ally,
       effStats,
@@ -1598,26 +1466,7 @@ export function triggerAllyUltimate(charId, fromAuto = false) {
       `✨ [${ally.skillName}]`,
       () => {
         if (!battleState) return;
-        const healAmt = Math.round(effStats.heal * ally.skillPower);
-        for (const member of battleState.allies) {
-          if (member.hp > 0) {
-            const applied = Math.min(healAmt, member.maxHp - member.hp);
-            if (applied > 0) {
-              member.hp += applied;
-              pushFloater('ally', member.pos, `+${applied} HP`, 'heal');
-              battleState.recentAllyEffects[member.charId] = {
-                damage: 0,
-                heal: applied,
-                seq: battleState.nextFxSeq++,
-                expiresAt: Date.now() + 900
-              };
-            }
-          }
-        }
-        playHeal();
-        battleState.logs.unshift(
-          `✨ [${ally.skillName}] ${ally.name} cura +${healAmt} HP a todo el escuadrón (Coste: ${ally.skillCost} SP).`
-        );
+        applyUltimateSupport(ally, effStats, fx);
       },
       { extraWindupMs: COMBAT_CONFIG.ultimateCutInMs, isUltimate: true, cutinId }
     );
@@ -1625,21 +1474,25 @@ export function triggerAllyUltimate(charId, fromAuto = false) {
   }
 
   const targetCells = getPatternCells(ally.skillPattern);
+  const resolveTargets = (currentTargetable) =>
+    targetCells
+      .map((cell) => currentTargetable.find((e) => e.pos === cell))
+      .filter(Boolean);
+
   scheduleAllyStrike(
     ally,
     effStats,
-    (currentTargetable) =>
-      targetCells
-        .map((cell) => currentTargetable.find((e) => e.pos === cell))
-        .filter(Boolean),
-    ally.skillPower,
+    resolveTargets,
+    ultimatePowerFn(ally, fx),
     `🌟 [${ally.skillName}]`,
-    (targets) => {
+    (targets, strike) => {
+      if (!battleState) return;
       if (targets.length === 0) {
         battleState.logs.unshift(
           `🌟 [${ally.skillName}] ${ally.name} lanzó su técnica, pero no había objetivos en el área.`
         );
       }
+      applyUltimateExtras(ally, effStats, fx, targets, strike, resolveTargets, targetCells);
     },
     {
       extraWindupMs: COMBAT_CONFIG.ultimateCutInMs,
@@ -1648,6 +1501,149 @@ export function triggerAllyUltimate(charId, fromAuto = false) {
       zoneCells: targetCells
     }
   );
+}
+
+/**
+ * Potencia de la definitiva. Algunas habilidades pegan más según la vida del
+ * objetivo o si hay un jefe en el área.
+ */
+function ultimatePowerFn(ally, fx) {
+  if (fx && fx.type === 'execute') {
+    return (targets) => {
+      const weak = targets.some((t) => t.maxHp > 0 && t.hp / t.maxHp <= fx.threshold);
+      return ally.skillPower * (weak ? 1 + fx.bonus : 1);
+    };
+  }
+  if (fx && fx.type === 'boss_slayer') {
+    return (targets) =>
+      ally.skillPower * (targets.some((t) => t.isBoss) ? 1 + fx.bonus : 1);
+  }
+  return ally.skillPower;
+}
+
+/** Cura a una aliada y devuelve el HP que se aplicó de verdad. */
+function healAlly(member, amount) {
+  if (!battleState || !member || member.hp <= 0 || amount <= 0) return 0;
+  const applied = Math.min(Math.round(amount), member.maxHp - member.hp);
+  if (applied <= 0) return 0;
+  member.hp += applied;
+  pushFloater('ally', member.pos, `+${applied} HP`, 'heal');
+  battleState.recentAllyEffects[member.charId] = {
+    damage: 0,
+    heal: applied,
+    seq: battleState.nextFxSeq++,
+    expiresAt: Date.now() + 900
+  };
+  return applied;
+}
+
+/**
+ * Definitivas que solo afectan al escuadrón: curación, guardia o entrega de SP.
+ */
+function applyUltimateSupport(ally, effStats, fx) {
+  if (!battleState) return;
+  const type = fx ? fx.type : 'heal_allies';
+
+  if (type === 'guard_team') {
+    for (const member of battleState.allies) {
+      if (member.hp > 0) member.chargeGuard = true;
+    }
+    battleState.logs.unshift(
+      `🛡️ [${ally.skillName}] ${ally.name} protege al escuadrón: -${Math.round(
+        COMBAT_CONFIG.chargeDamageReduction * 100
+      )}% de daño recibido en el turno enemigo.`
+    );
+    return;
+  }
+
+  if (type === 'sp_blessing') {
+    const amount = fx.amount || 4;
+    for (const member of battleState.allies) {
+      if (member.hp <= 0) continue;
+      const gained = gainSp(member, amount);
+      if (gained > 0) pushFloater('ally', member.pos, `+${gained} SP`, 'sp');
+    }
+    battleState.logs.unshift(
+      `✨ [${ally.skillName}] ${ally.name} reparte +${amount} SP entre el escuadrón.`
+    );
+    return;
+  }
+
+  // Curación de escuadrón (heal_allies o heal_team sin daño).
+  const healAmt = Math.round(effStats.heal * ally.skillPower);
+  let total = 0;
+  for (const member of battleState.allies) total += healAlly(member, healAmt);
+  if (total > 0) playHeal();
+  battleState.logs.unshift(
+    `✨ [${ally.skillName}] ${ally.name} cura +${healAmt} HP a todo el escuadrón (Coste: ${ally.skillCost} SP).`
+  );
+}
+
+/**
+ * Efectos que se suman al daño de una definitiva (robo de vida, curación de
+ * apoyo, guardia, SP extra o segundo golpe).
+ */
+function applyUltimateExtras(ally, effStats, fx, targets, strike, resolveTargets, targetCells) {
+  if (!battleState || !fx) return;
+
+  if (fx.type === 'lifesteal' && strike.damageDealt > 0) {
+    const healed = healAlly(ally, strike.damageDealt * fx.ratio);
+    if (healed > 0) {
+      battleState.logs.unshift(
+        `🩸 [${ally.skillName}] ${ally.name} absorbe +${healed} HP del daño causado.`
+      );
+    }
+    return;
+  }
+
+  if (fx.type === 'heal_team') {
+    const healAmt = Math.round(effStats.heal * fx.ratio);
+    let total = 0;
+    for (const member of battleState.allies) total += healAlly(member, healAmt);
+    if (total > 0) {
+      battleState.logs.unshift(
+        `🌿 [${ally.skillName}] tras el golpe, ${ally.name} reparte +${healAmt} HP al escuadrón.`
+      );
+    }
+    return;
+  }
+
+  if (fx.type === 'guard_team') {
+    for (const member of battleState.allies) {
+      if (member.hp > 0) member.chargeGuard = true;
+    }
+    battleState.logs.unshift(
+      `🛡️ [${ally.skillName}] el escuadrón queda protegido: -${Math.round(
+        COMBAT_CONFIG.chargeDamageReduction * 100
+      )}% de daño recibido en el turno enemigo.`
+    );
+    return;
+  }
+
+  if (fx.type === 'sp_blessing') {
+    const amount = fx.amount || 3;
+    for (const member of battleState.allies) {
+      if (member.hp <= 0) continue;
+      const gained = gainSp(member, amount);
+      if (gained > 0) pushFloater('ally', member.pos, `+${gained} SP`, 'sp');
+    }
+    battleState.logs.unshift(
+      `✨ [${ally.skillName}] ${ally.name} reparte +${amount} SP al escuadrón.`
+    );
+    return;
+  }
+
+  if (fx.type === 'double_strike') {
+    scheduleAllyStrike(
+      ally,
+      effStats,
+      resolveTargets,
+      ally.skillPower * (fx.secondPower || 0.7),
+      `🌟 [${ally.skillName}] · 2º golpe`,
+      null,
+      { extraWindupMs: 220, isUltimate: true, zoneCells: targetCells }
+    );
+  }
 }
 
 /**
@@ -1814,7 +1810,7 @@ export function runAutoTurn() {
     if (ally.hp <= 0 || ally.actedThisTurn) continue;
 
     if (ally.sp >= ally.skillCost) {
-      if (ally.skillPattern === 'heal_allies') {
+      if (skillHasNoEnemyTarget(ally.skillPattern)) {
         if (needsHeal) {
           plans.push({ ally, mode: 'special' });
           continue;
@@ -2183,6 +2179,13 @@ function advanceWave() {
     battleState.spotlight = null;
     battleState.attackingEnemyId = null;
     battleState.enemyTargetCells = [];
+    battleState.selectedAllyPos = null;
+    // Nueva oleada = turno nuevo: se limpia lo que quedara de la oleada anterior
+    // y todo aliado vivo vuelve a estar listo para actuar.
+    battleState.pendingStrikes = [];
+    battleState.cutins = [];
+    battleState.zoneFx = [];
+    battleState.floaters = [];
     for (const ally of battleState.allies) {
       ally.actedThisTurn = false;
       ally.chargeGuard = false;
